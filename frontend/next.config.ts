@@ -11,7 +11,7 @@ for (const key of REQUIRED_ENV) {
 
 const nextConfig: NextConfig = {
     output: 'standalone',
-    allowedDevOrigins: ['192.168.1.71'],
+    allowedDevOrigins: ['100.119.2.31'],
 };
 
 export default nextConfig;

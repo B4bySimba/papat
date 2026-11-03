@@ -174,32 +174,39 @@ tenant's page and the transactions list.
 
 ## 8. Invoice composition (`frontend/src/lib/invoice-items.ts`)
 
-"Comprehensive" invoice for (year, month), from the summary rows alone:
+"Comprehensive" invoice for (year, month), from the summary rows alone, every
+line in whole shillings:
 
-1. **Monthly Rent**: `rentCharged` (falls back to `rentRate` when the row
-   predates the field). Omitted only when genuinely not billed (terminated
-   before due).
-2. **Security Deposit** / **Arrears B/F**: first-month rows only (`deposit`,
-   `arrearsbf` fields). A negative deposit (a move's deposit credit) shows as
-   **Deposit Credit**.
-3. **Arrears Balance**: previous row's `balance` if positive. Previous row for
-   January is **December of the previous year** (the old code looked in the
-   same year, a year-boundary bug, and also subtracted rent from it for no
-   reason).
-4. **Water Charge**: the row's `waterCharge` (already includes service
-   charge), with usage/rate/readings shown from the row's meter fields.
-5. **Extras**: every entry of `extraCharges`.
-6. **Transfer**: the row's `transfer` under its `transferNote` ("Moved to
-   unit 7" / "Brought from unit 3").
+1. **Balance from {last month}** / **Credit from {last month}**: the row's
+   `carryForward` (the previous row's `balance`; for January, December of the
+   previous year).
+2. **Rent**: `rentCharged` (falls back to `rentRate` when the row predates the
+   field). Omitted only when genuinely not billed (left before the due date).
+3. **Extras**: every entry of `extraCharges` (`garbageFee` reads "Garbage
+   collection"; other labels as typed).
+4. **Water, {last month} usage**: the row's `waterCharge` (service charge
+   included), with meter readings, units and rate as a detail line. In a
+   move-out month it reads "Water, final readings".
+5. **Security deposit** / **Deposit credit**, **Arrears brought forward** /
+   **Credit brought forward**: first-month rows only (`deposit`, `arrearsbf`,
+   either sign).
+6. **Transfer**: the row's `transfer` under its `transferNote`.
+7. **Deposit lines**: the move-out month's `depositLines` (returned, used,
+   refunded).
+8. **Rounding**: only when the whole-shilling lines differ from `expected`
+   (rents or payments with cents), so the total still matches.
 
-**Invariant: invoice total = the row's `expected`** (to rounding). The
-generated invoice *is* the month's statement. `dueDate = billingDate`, and the
-printed invoice states that the expected amount is as of that due date.
-Invoice numbers are generated once per invoice (`invoiceNumber`) and displayed
-verbatim, never re-randomized at render.
+**Invariant: invoice total = the row's `expected`**, exactly (checked over all
+12,155 lease-months of the production copy). The generated invoice *is* the
+month's statement. `dueDate = billingDate`, and the invoice asks for the amount
+by that date. `balance` is the row's `balance` and `paid = total - balance`, so
+an invoice printed after payments shows "Paid in {month}" and "Balance to pay".
+Invoice numbers are fixed per lease and month (`INV-YYYYMM-{lease code}`,
+water `WTR-...`), so a reprint carries the same number.
 
-The "utilities → water" invoice lists readings/usage as info lines plus the
-water amounts from the same row fields.
+The "utilities → water" invoice (a "water bill", six per A4) lists the water
+amount and the service charge from the same row fields; full invoices print
+four per A4.
 
 ## 9. Worked example (verified by `ledger.util.spec.ts`)
 
@@ -224,8 +231,8 @@ Yearly totals: expected 17 000 + 10 800 + (14 800 − 800) = **41 800**
 
 Invoices: Jan = rent 10 000 + deposit 5 000 + arrearsbf 2 000 = 17 000 ✓;
 Feb = rent + garbage + security = 10 800 ✓;
-Mar = rent + arrears 800 + water + garbage + security = 14 800 ✓. Each equals
-the row's `expected`.
+Mar = balance from February 800 + rent + garbage + security + water = 14 800 ✓,
+paid 4 000, balance to pay 10 800. Each equals the row's `expected`.
 
 ## 10. Edge-case ledger
 

@@ -279,38 +279,40 @@ async function verify() {
   console.log('\n== Invoice items (lease A live summary) ==');
   const jan = buildInvoiceItems(sa, 2025, 1, 'Comprehensive')!;
   eq('Jan items', jan.items.map((i) => [i.description, i.amount]), [
-    ['Monthly Rent', 10000],
-    ['Security Deposit', 5000],
-    ['Arrears Brought Forward', 2000],
+    ['Rent', 10000],
+    ['Security deposit', 5000],
+    ['Arrears brought forward', 2000],
   ]);
   eq('Jan total = Jan expected', jan.total, A.January.expected);
   eq('Jan dueDate', jan.dueDate, '2025-01-15');
 
   const feb = buildInvoiceItems(sa, 2025, 2, 'Comprehensive')!;
   eq('Feb items', feb.items.map((i) => [i.description, i.amount]), [
-    ['Monthly Rent', 10000],
-    ['Garbage Fee', 300],
+    ['Rent', 10000],
+    ['Garbage collection', 300],
     ['Security', 500],
   ]);
   eq('Feb total = Feb expected', feb.total, A.February.expected);
 
   const mar = buildInvoiceItems(sa, 2025, 3, 'Comprehensive')!;
   eq('Mar items', mar.items.map((i) => [i.description, i.amount]), [
-    ['Monthly Rent', 10000],
-    ['Arrears Balance', 800],
-    ['Water Charge (100 → 130)', 3200],
-    ['Garbage Fee', 300],
+    ['Balance from February', 800],
+    ['Rent', 10000],
+    ['Garbage collection', 300],
     ['Security', 500],
+    ['Water, February usage', 3200],
   ]);
   eq('Mar total = Mar expected', mar.total, A.March.expected);
+  eq('Mar paid + balance = total', [mar.paid, mar.balance], [4000, A.March.balance]);
   eq('Mar dueDate', mar.dueDate, '2025-03-05');
-  eq('Mar water quantity/rate/serviceCharge', [mar.items[2].quantity, mar.items[2].rate, mar.items[2].serviceCharge], [30, 100, 200]);
+  eq('Mar water quantity/rate/serviceCharge', [mar.items[4].quantity, mar.items[4].rate, mar.items[4].serviceCharge], [30, 100, 200]);
+  eq('Mar water detail', mar.items[4].detail, 'Meter 100 → 130 · 30 units × 100 + 200 service');
 
   const marWater = buildInvoiceItems(sa, 2025, 3, 'utilities', 'water')!;
   eq('Mar water invoice total (February usage)', marWater.total, 3200);
   eq('Mar water billed lines', marWater.items.filter((i) => !i.isInfoItem).map((i) => [i.description, i.amount]), [
-    ['Water Rate (KSH 100/unit)', 3000],
-    ['Service Charge', 200],
+    ['Water, February usage', 3000],
+    ['Service charge', 200],
   ]);
 
   // January-of-next-year arrears lookup (cross-year path): synthetic summary.
@@ -328,8 +330,8 @@ async function verify() {
   };
   const janNext = buildInvoiceItems(synthetic, 2026, 1, 'Comprehensive')!;
   eq('cross-year arrears (Dec 2025 → Jan 2026 invoice)', janNext.items.map((i) => [i.description, i.amount]), [
-    ['Monthly Rent', 10000],
-    ['Arrears Balance', 1234],
+    ['Balance from December', 1234],
+    ['Rent', 10000],
   ]);
   eq('cross-year total = expected', janNext.total, 11234);
 

@@ -1,1544 +1,851 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { toast } from "sonner";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+  AlertTriangle,
+  ArrowLeft,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsUpDown,
+  Download,
+  Loader2,
+  Printer,
+  Receipt,
+  RotateCw,
+  Search,
+  Settings2,
+  X,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
-import { Badge } from "@/components/ui/badge";
-import { Separator } from "@/components/ui/separator";
-import {
-  X,
-  Receipt,
-  Eye,
-  Send,
-  Building,
-  Users,
-  FileText,
-  Mail,
-  Printer,
-  Plus,
-  Minus,
-  Download,
-  ArrowLeft,
-  Calendar,
-  ChevronsUpDown,
-  Check,
-  Loader2,
-} from "lucide-react";
-import html2canvas from "html2canvas";
-import jsPDF from "jspdf";
-import "@/app/invoice-print.css";
-import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-} from "../ui/command";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { cn } from "@/lib/utils";
-import { toast } from "sonner";
 import { buildInvoiceItems, BuiltInvoice } from "@/lib/invoice-items";
-
-interface InvoiceItem {
-  id: number;
-  description: string;
-  quantity: number;
-  rate: number;
-  amount: number;
-}
-
-interface specificInvoiceItem {
-  id: number;
-  description: string;
-  amount: number;
-}
-
-interface InvoiceData {
-  invoiceType: string;
-  property: string;
-  units: string[];
-  invoiceDate: string;
-  dueDate: string;
-  items: InvoiceItem[];
-  specificItems: specificInvoiceItem[],
-  notes: string;
-  template: string;
-  deliveryMethod: string[];
-  year: number;
-  month: number;
-  selectedUtility?: string;
-}
+import {
+  INVOICE_SIZES,
+  InvoiceDocument,
+  InvoiceKind,
+  InvoiceMeta,
+  InvoiceSettings,
+  InvoiceSize,
+  ksh,
+  dmy,
+  monthLabel,
+} from "@/components/invoice/InvoiceDocument";
+import "@/app/invoice-print.css";
 
 interface Unit {
   id: string;
   name: string;
-  tenant: string;
-  rent: number;
-  email: string;
-  leaseCode: string;
+  tenant: string | null;
+  rent: number | null;
+  leaseCode: string | null;
 }
 
 interface Property {
   id: string;
   name: string;
-  address: string;
+  address: string | null;
   units: Unit[];
 }
 
-const invoiceTemplates = [
-  {
-    id: "detailed",
-    name: "Detailed Invoice",
-    description: "Company branding, colors, and full breakdown",
-  },
-  {
-    id: "minimal",
-    name: "Minimal Invoice",
-    description: "Simple, compact design",
-  },
-];
+type Loaded = { status: "loading" } | { status: "ok"; data: any } | { status: "error" };
 
-const invoiceTypes = [
-  {
-    id: "Comprehensive",
-    name: "Comprehensive",
-    description: "monthly rent charge + all other charges",
-  },
-  {
-    id: "utilities",
-    name: "Utilities",
-    description: "Water, electricity, and other utilities",
-  },
-  {
-    id: "maintenance",
-    name: "Maintenance",
-    description: "Repair and maintenance costs",
-  },
-  {
-    id: "late-fees",
-    name: "Late Fees",
-    description: "Penalty charges for late payments",
-  },
-  {
-    id: "security-deposit",
-    name: "Security Deposit",
-    description: "Initial security deposit",
-  },
-  {
-    id: "custom",
-    name: "Custom Invoice",
-    description: "Custom charges and items",
-  },
-];
-
-const utilities = [
-  { id: "water", name: "Water", selectable: true },
-  { id: "electricity", name: "Electricity", selectable: false },
-  { id: "internet", name: "Internet", selectable: false },
-  { id: "trash", name: "Trash Collection", selectable: false },
-  { id: "gas", name: "Gas", selectable: false },
-];
-
-// Minimal template
-export function MinimalInvoiceTemplate({ invoice, unit, property }: any) {
-  const monthName = new Date(invoice.year, invoice.month - 1).toLocaleString(
-    "default",
-    { month: "long" }
-  );
-
-  return (
-    <div className="bg-white p-6 max-w-lg mx-auto border rounded-lg">
-      <div className="text-center mb-6">
-        <h1 className="text-2xl font-bold text-gray-900">INVOICE</h1>
-        <p className="text-gray-600">
-          {"#"}
-          {invoice.invoiceNumber}
-        </p>
-      </div>
-      <div className="space-y-3 mb-6">
-        <div className="flex justify-between">
-          <span className="text-gray-600">To:</span>
-          <span className="font-medium">{unit.tenant}</span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-gray-600">Unit:</span>
-          <span className="font-medium">{unit.name}</span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-gray-600">Month:</span>
-          <span className="font-medium">
-            {monthName}/{invoice.year}
-          </span>
-        </div>
-        {invoice.dueDate && (
-          <div className="flex justify-between">
-            <span className="text-gray-600">Due Date:</span>
-            <span className="font-medium">
-              {new Date(invoice.dueDate).toLocaleDateString("en-GB", {
-                day: "2-digit",
-                month: "2-digit",
-                year: "numeric",
-              })}
-            </span>
-          </div>
-        )}
-      </div>
-      <Separator className="my-4" />
-      <div className="space-y-2 mb-6">
-        {invoice.items.map((item: any, index: number) => (
-          <div key={index} className="flex justify-between">
-            <span className="text-gray-900">{item.description}</span>
-            <span className="font-medium">
-              KSH {item.amount.toLocaleString()}
-            </span>
-          </div>
-        ))}
-      </div>
-      <Separator className="my-4" />
-      <div className="flex justify-between text-lg font-bold">
-        <span>Total:</span>
-        <span>
-          {"KSH "}
-          {invoice.items
-            .reduce((sum: number, item: any) => sum + item.amount, 0)
-            .toLocaleString()}
-        </span>
-      </div>
-      {invoice.dueDate && (
-        <p className="text-xs text-gray-500 mt-2">
-          Expected amount as of the due date,{" "}
-          {new Date(invoice.dueDate).toLocaleDateString("en-GB", {
-            day: "2-digit",
-            month: "2-digit",
-            year: "numeric",
-          })}
-          .
-        </p>
-      )}
-      <div className="text-center text-gray-500 text-xs mt-6">
-        <p>Papat Properties Limited | +254 700 123 456</p>
-      </div>
-    </div>
-  );
+interface Row {
+  unit: Unit;
+  code: string;
+  state: "loading" | "error" | "none" | "ready";
+  reason?: string;
+  invoice?: BuiltInvoice;
+  meta?: InvoiceMeta;
 }
 
-// Detailed template
-export function DetailedInvoiceTemplate({ invoice, unit, property }: any) {
-  const monthName = new Date(invoice.year, invoice.month - 1).toLocaleString(
-    "default",
-    { month: "long" }
-  );
-  return (
-    <div className="bg-gradient-to-br from-purple-50 to-pink-50 p-8 max-w-2xl mx-auto border rounded-lg">
-      <div className="bg-gradient-to-r from-purple-600 to-pink-600 text-white p-2 -m-8 mb-2 rounded-t-lg">
-        <div className="flex justify-between items-center">
-          <div>
-            <h1 className="text-3xl font-bold">INVOICE</h1>
-            <p className="text-purple-100">
-              {"#"}
-              {invoice.invoiceNumber}
-            </p>
-          </div>
-          <div className="text-right">
-            <h2 className="text-lg font-semibold">Papat Properties Limited</h2>
-          </div>
-        </div>
-      </div>
-      <div className="grid grid-cols-2 gap-6 mb-2">
-        <div className="bg-white/70 backdrop-blur p-4 rounded-lg border border-purple-200">
-          <h3 className="font-semibold text-gray-900 mb-3 flex items-center gap-2">
-            <Users className="h-4 w-4" /> Bill To:
-          </h3>
-          <p className="text-gray-900 font-medium">{unit.tenant}</p>
-          <p className="text-gray-700">{unit.name}</p>
-          <p className="text-gray-700">lease Code: {unit.leaseCode}</p>
-          <p className="text-gray-700">{property.address}</p>
-        </div>
-        <div className="bg-white/70 backdrop-blur p-4 rounded-lg border border-purple-200">
-          <h3 className="font-semibold text-gray-900 mb-3 flex items-center gap-2">
-            <Calendar className="h-4 w-4" /> Invoice Details:
-          </h3>
-          <div className="space-y-1">
-            <p className="text-gray-700">
-              Month: {monthName}/{invoice.year}
-            </p>
-            {invoice.dueDate && (
-              <p className="text-gray-700">
-                Due Date:{" "}
-                {new Date(invoice.dueDate).toLocaleDateString("en-GB", {
-                  day: "2-digit",
-                  month: "2-digit",
-                  year: "numeric",
-                })}
-              </p>
-            )}
-            <p className="text-gray-700">Property: {property.name}</p>
-          </div>
-        </div>
-      </div>
-      <div className="bg-white/70 backdrop-blur rounded-lg border border-purple-200 mb-2">
-        <div className="p-4">
-          <h3 className="font-semibold text-gray-900 mb-1">
-            {" "}
-            Invoice Items
-          </h3>
-          <div className="space-y-3">
-            {invoice.items.map((item: any, index: number) => {
-              const formatAmount = (value: number | undefined) => {
-                return value ? `KSH ${value.toLocaleString()}` : "KSH 0";
-              };
+const MONTHS = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
 
-              return (
-                <div
-                  key={index}
-                  className="flex justify-between items-center p-3 bg-white/50 rounded"
-                >
-                  <div>
-                    <p className="font-medium text-gray-900">
-                      {item.description}
-                    </p>
-                    {item.utilityType === "water" && (
-                      <p className="text-sm text-gray-600">
-                        {item.quantity} × {formatAmount(item.rate)} (Water)
-                        {item.serviceCharge > 0 &&
-                          ` + ${formatAmount(
-                            item.serviceCharge
-                          )} (Service Charge)`}
-                      </p>
-                    )}
-                  </div>
-                  <span className="font-semibold text-gray-900">
-                    {formatAmount(item.amount)}
-                  </span>
-                </div>
-              );
-            })}
-          </div>{" "}
-        </div>
-      </div>
-      <div className="bg-gradient-to-r from-purple-600 to-pink-600 text-white p-4 rounded-lg mb-2">
-        <div className="flex justify-between items-center">
-          <span className="text-lg font-semibold">Total Amount:</span>
-          <span className="text-2xl font-bold">
-            {"KSH "}
-            {invoice.items
-              .reduce((sum: number, item: any) => sum + item.amount, 0)
-              .toLocaleString()}
-          </span>
-        </div>
-        {invoice.dueDate && (
-          <p className="text-xs text-purple-100 mt-1">
-            Expected amount as of the due date,{" "}
-            {new Date(invoice.dueDate).toLocaleDateString("en-GB", {
-              day: "2-digit",
-              month: "2-digit",
-              year: "numeric",
-            })}
-            .
-          </p>
-        )}
-      </div>
-      {invoice.notes && (
-        <div className="bg-white/70 backdrop-blur p-4 rounded-lg border border-purple-200 mb-4">
-          <h3 className="font-semibold text-gray-900 mb-2">Notes:</h3>
-          <p className="text-gray-700">{invoice.notes}</p>
-        </div>
-      )}
-      <div className="text-center text-gray-600 text-sm">
-        <p>Thank you for your business! 💜</p>
-      </div>
-    </div>
-  );
-}
+const KINDS: { id: InvoiceKind; name: string }[] = [
+  { id: "Comprehensive", name: "Full invoice" },
+  { id: "utilities", name: "Water only" },
+];
+
+const SETTINGS_KEY = "papat.invoiceSettings";
+const DEFAULT_SETTINGS: InvoiceSettings = {
+  company: "Papat Properties",
+  phone: "",
+  email: "",
+  howToPay: "",
+  footer: "Thank you.",
+};
+
+const mmToPx = (mm: number) => (mm * 96) / 25.4;
+
+const Doc = memo(InvoiceDocument);
 
 function chunk<T>(arr: T[], size: number): T[][] {
-  const result: T[][] = [];
-  for (let i = 0; i < arr.length; i += size) {
-    result.push(arr.slice(i, i + size));
-  }
-  return result;
+  const out: T[][] = [];
+  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
+  return out;
 }
 
-function useMounted() {
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-  return mounted;
+function fileName(name: string) {
+  return name.replace(/[^\w\- ]+/g, "").replace(/\s+/g, " ").trim() || "invoices";
 }
 
-export default function InvoiceGeneratorDemo() {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <Button onClick={() => setOpen(true)}>
-        <Receipt className="mr-2 h-4 w-4" />
-        Open Invoice Generator
-      </Button>
-      {open ? <InvoiceGenerator onClose={() => setOpen(false)} /> : null}
-    </>
+/** Only what someone changed is kept, so a default (like the company name) follows the code. */
+function changedFromDefaults(settings: InvoiceSettings) {
+  return Object.fromEntries(
+    Object.entries(settings).filter(([key, value]) => value !== DEFAULT_SETTINGS[key as keyof InvoiceSettings]),
   );
+}
+
+/** Saved in this browser only; nothing is written to the server. */
+function useInvoiceSettings() {
+  const [settings, setSettings] = useState<InvoiceSettings>(DEFAULT_SETTINGS);
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(SETTINGS_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      // An earlier version saved the old default name with every change.
+      if (saved.company === "Papat Properties Limited") delete saved.company;
+      const next = { ...DEFAULT_SETTINGS, ...saved };
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(changedFromDefaults(next)));
+      setSettings(next);
+    } catch {}
+  }, []);
+  const update = useCallback((patch: Partial<InvoiceSettings>) => {
+    setSettings((prev) => {
+      const next = { ...prev, ...patch };
+      try {
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify(changedFromDefaults(next)));
+      } catch {}
+      return next;
+    });
+  }, []);
+  return [settings, update] as const;
+}
+
+function useWidth<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    setWidth(el.clientWidth);
+    const ro = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, width] as const;
+}
+
+/** The real printed-size invoice, scaled to the space it is shown in. */
+function ScaledInvoice({ children, size, max = 1.45 }: { children: React.ReactNode; size: InvoiceSize; max?: number }) {
+  const [ref, width] = useWidth<HTMLDivElement>();
+  const w = mmToPx(INVOICE_SIZES[size].width);
+  const h = mmToPx(INVOICE_SIZES[size].height);
+  const scale = width ? Math.min(max, width / w) : 1;
+  return (
+    <div ref={ref} className="w-full">
+      <div
+        className="mx-auto overflow-hidden rounded-md bg-white shadow-md ring-1 ring-black/10"
+        style={{ width: w * scale, height: h * scale }}
+      >
+        <div style={{ width: w, height: h, transform: `scale(${scale})`, transformOrigin: "top left" }}>
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+async function capture(el: HTMLElement) {
+  const { default: html2canvas } = await import("html2canvas");
+  return html2canvas(el, {
+    scale: 2,
+    backgroundColor: "#ffffff",
+    useCORS: true,
+    logging: false,
+    // Copy only this sheet (and the head's styles), not the whole app, for every page.
+    ignoreElements: (node) =>
+      node !== document.body && document.body.contains(node) && !node.contains(el) && !el.contains(node),
+    // html2canvas always reads the page and body backgrounds; the app's are lab/oklch, which it cannot parse.
+    onclone: (doc) => {
+      doc.documentElement.style.setProperty("background", "#ffffff", "important");
+      doc.body.style.setProperty("background", "#ffffff", "important");
+    },
+  });
 }
 
 export function InvoiceGenerator({ onClose }: { onClose: () => void }) {
-  const [open, setOpen] = useState(false);
-  const [properties, setProperties] = useState<Property[]>([]);
-  const [invoiceYear, setInvoiceYear] = useState(new Date().getFullYear());
-  const [invoiceMonth, setInvoiceMonth] = useState(new Date().getMonth() + 1); // 1-12
+  const today = useMemo(() => new Date(), []);
+  const issued = today.toLocaleDateString("en-GB");
 
-  const [yearOpen, setYearOpen] = useState(false);
-  const [monthOpen, setMonthOpen] = useState(false);
+  const [properties, setProperties] = useState<Property[] | null>(null);
+  const [propertiesFailed, setPropertiesFailed] = useState(false);
+  const [propertyId, setPropertyId] = useState("");
+  const [propertyOpen, setPropertyOpen] = useState(false);
+  const [year, setYear] = useState(today.getFullYear());
+  const [month, setMonth] = useState(today.getMonth() + 1);
+  const [kind, setKind] = useState<InvoiceKind>("Comprehensive");
+  const [loaded, setLoaded] = useState<Record<string, Loaded>>({});
+  const [excluded, setExcluded] = useState<Set<string>>(new Set());
+  const [query, setQuery] = useState("");
+  const [viewing, setViewing] = useState<string | null>(null);
+  const [phonePreview, setPhonePreview] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [settings, updateSettings] = useInvoiceSettings();
+  const [note, setNote] = useState("");
+  const [pdfProgress, setPdfProgress] = useState<string | null>(null);
+  const [printOnly, setPrintOnly] = useState<string | null>(null);
 
-  const mounted = useMounted();
-  const [invoiceMode, setInvoiceMode] = useState<"bulk" | "individual">("bulk");
-  const [isGeneratingPreview, setIsGeneratingPreview] = useState(false);
-  const [isGenerating, setIsGenerating] = useState(false);
-  const [showPreview, setShowPreview] = useState(false);
-  const [generatedInvoices, setGeneratedInvoices] = useState<any[]>([]);
-  const [nextItemId, setNextItemId] = useState(1);
-  const currentDate = new Date();
-
-  const [invoiceData, setInvoiceData] = useState<InvoiceData>({
-    invoiceType: "",
-    property: "",
-    units: [],
-    invoiceDate: new Date().toISOString().split("T")[0],
-    dueDate: "",
-    items: [],
-    specificItems: [],
-    notes: "",
-    template: "detailed",
-    deliveryMethod: ["print"],
-    year: currentDate.getFullYear(),
-    month: currentDate.getMonth() + 1, // 1-12
-  });
-
-  const currentYear = new Date().getFullYear();
-  const years = Array.from({ length: 11 }, (_, i) => currentYear - 5 + i);
-
-  // Months with full names
-  const months = [
-    { value: 1, name: "January" },
-    { value: 2, name: "February" },
-    { value: 3, name: "March" },
-    { value: 4, name: "April" },
-    { value: 5, name: "May" },
-    { value: 6, name: "June" },
-    { value: 7, name: "July" },
-    { value: 8, name: "August" },
-    { value: 9, name: "September" },
-    { value: 10, name: "October" },
-    { value: 11, name: "November" },
-    { value: 12, name: "December" },
-  ];
+  const [bodyRef, bodyWidth] = useWidth<HTMLDivElement>();
+  const wide = bodyWidth >= 880;
+  const printRef = useRef<HTMLDivElement>(null);
+  const requestId = useRef(0);
 
   useEffect(() => {
-    const fetchProperties = async () => {
-      try {
-        const res = await fetch("/api/properties/withUnits");
-        const data: Property[] = await res.json();
-        setProperties(data);
-      } catch (err) {
-        console.error("Failed to fetch properties", err);
-      }
-    };
-    fetchProperties();
+    fetch("/api/properties/withUnits")
+      .then((res) => (res.ok ? res.json() : Promise.reject()))
+      .then((data: Property[]) => setProperties(data))
+      .catch(() => setPropertiesFailed(true));
   }, []);
 
-  const selectedProperty = properties.find(
-    (property) => property.id === invoiceData.property
+  const property = properties?.find((p) => p.id === propertyId);
+  const units = useMemo(
+    () =>
+      (property?.units ?? [])
+        .filter((u) => u.leaseCode)
+        .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" })),
+    [property],
   );
 
-  const selectedUnits: Unit[] = useMemo(() => {
-    return (
-      selectedProperty?.units.filter((unit) =>
-        invoiceData.units.includes(unit.id)
-      ) || []
-    );
-  }, [selectedProperty, invoiceData.units]);
-
-  const addInvoiceItem = () => {
-    const newItem: InvoiceItem = {
-      id: nextItemId,
-      description: "",
-      quantity: 1,
-      rate: 0,
-      amount: 0,
-    };
-    setInvoiceData({
-      ...invoiceData,
-      items: [...invoiceData.items, newItem],
+  const load = useCallback(async (codes: string[]) => {
+    const id = requestId.current;
+    setLoaded((prev) => {
+      const next = { ...prev };
+      for (const code of codes) next[code] = { status: "loading" };
+      return next;
     });
-    setNextItemId(nextItemId + 1);
-  };
-
-  const removeInvoiceItem = (id: number) => {
-    setInvoiceData({
-      ...invoiceData,
-      items: invoiceData.items.filter((item) => item.id !== id),
-    });
-  };
-
-  const updateInvoiceItem = (
-    id: number,
-    field: keyof InvoiceItem,
-    value: string | number
-  ) => {
-    setInvoiceData({
-      ...invoiceData,
-      items: invoiceData.items.map((item) => {
-        if (item.id === id) {
-          const updatedItem: InvoiceItem = {
-            ...item,
-            [field]: value,
-          } as InvoiceItem;
-          if (field === "quantity" || field === "rate") {
-            updatedItem.amount = updatedItem.quantity * updatedItem.rate;
-          }
-          return updatedItem;
+    let i = 0;
+    const worker = async () => {
+      while (i < codes.length) {
+        const code = codes[i++];
+        let result: Loaded;
+        try {
+          const res = await fetch(`/api/invoiceItems?leaseCode=${encodeURIComponent(code)}`);
+          result = res.ok ? { status: "ok", data: await res.json() } : { status: "error" };
+        } catch {
+          result = { status: "error" };
         }
-        return item;
-      }),
-    });
-  };
-
-  const toggleUnit = (unitId: string) => {
-    setInvoiceData({
-      ...invoiceData,
-      units: invoiceData.units.includes(unitId)
-        ? invoiceData.units.filter((id) => id !== unitId)
-        : [...invoiceData.units, unitId],
-    });
-  };
-
-  const selectAllUnits = () => {
-    if (selectedProperty) {
-      setInvoiceData({
-        ...invoiceData,
-        units: selectedProperty.units.map((unit) => unit.id),
-      });
-    }
-  };
-
-  const toggleDeliveryMethod = (method: string) => {
-    setInvoiceData({
-      ...invoiceData,
-      deliveryMethod: invoiceData.deliveryMethod.includes(method)
-        ? invoiceData.deliveryMethod.filter((m) => m !== method)
-        : [...invoiceData.deliveryMethod, method],
-    });
-  };
-
-  // Ledger-derived types pull their lines from the tenant summary via the pure
-  // builder in lib/invoice-items; manual types (custom/maintenance/late-fees)
-  // use the items entered in the form instead.
-  const MANUAL_ITEM_TYPES = ["custom", "maintenance", "late-fees"];
-
-  const fetchInvoiceItemsByLeaseCode = async (
-    leaseCode: string,
-    year: number,
-    month: number,
-    invoiceType: string,
-    selectedUtility?: string
-  ): Promise<BuiltInvoice> => {
-    try {
-      const response = await fetch(`/api/invoiceItems?leaseCode=${leaseCode}`);
-      if (!response.ok) throw new Error("Failed to fetch invoice items");
-
-      const data = await response.json();
-      const built = buildInvoiceItems(
-        data,
-        year,
-        month,
-        invoiceType,
-        selectedUtility
-      );
-      return built ?? { items: [], dueDate: null, total: 0 };
-    } catch (error) {
-      console.error(`Error fetching items for lease ${leaseCode}:`, error);
-      return { items: [], dueDate: null, total: 0 };
-    }
-  };
-  
-  const processInvoices = async (isPreview: boolean = false) => {
-    // Common validation
-    if (selectedUnits.length === 0) {
-      toast.error("Please select at least one unit");
-      return;
-    }
-
-    if (
-      invoiceData.invoiceType === "utilities" &&
-      !invoiceData.selectedUtility
-    ) {
-      toast.error("Please select a utility type");
-      return;
-    }
-
-    setIsGenerating(true);
-
-    try {
-      // Limit units for preview in individual mode
-      const unitsToProcess =
-        isPreview && invoiceMode === "individual"
-          ? selectedUnits.slice(0, 1)
-          : selectedUnits;
-
-      const invoices = await Promise.all(
-        unitsToProcess.map(async (unit) => {
-          const built = MANUAL_ITEM_TYPES.includes(invoiceData.invoiceType)
-            ? { items: invoiceData.items, dueDate: null, total: 0 }
-            : await fetchInvoiceItemsByLeaseCode(
-                unit.leaseCode,
-                invoiceData.year,
-                invoiceData.month,
-                invoiceData.invoiceType,
-                invoiceData.selectedUtility
-              );
-
-          return {
-            ...invoiceData,
-            unit,
-            property: selectedProperty,
-            items: built.items,
-            dueDate: built.dueDate ?? invoiceData.dueDate,
-            invoiceNumber: `INV-${Date.now()
-              .toString()
-              .slice(-6)}-${Math.random()
-              .toString(36)
-              .slice(2, 6)
-              .toUpperCase()}`,
-          };
-        })
-      );
-
-      setGeneratedInvoices(invoices);
-      setShowPreview(true);
-      toast.success(`Generated ${invoices.length} invoice(s)`);
-
-      // Only process delivery for actual generation
-      if (!isPreview) {
-        if (invoiceData.deliveryMethod.includes("email")) {
-          // Email sending logic
-        }
-        if (invoiceData.deliveryMethod.includes("print")) {
-          // Print logic
-        }
+        if (requestId.current !== id) return;
+        setLoaded((prev) => ({ ...prev, [code]: result }));
       }
-    } catch (error) {
-      console.error("Error processing invoices:", error);
-      toast.error(`Failed to ${isPreview ? "preview" : "generate"} invoices`);
-    } finally {
-      setIsGenerating(false);
-    }
-  };
+    };
+    await Promise.all(Array.from({ length: Math.min(6, codes.length) }, worker));
+  }, []);
 
-  // Updated handler functions
-  const handlePreviewInvoice = () => processInvoices(true);
-  const handleGenerateInvoice = () => processInvoices(false);  
-  
-    const renderInvoiceTemplate = (invoice: any) => {
-    switch (invoice.template) {
-      case "minimal":
-        return (
-          <MinimalInvoiceTemplate
-            invoice={invoice}
-            unit={invoice.unit}
-            property={invoice.property}
-          />
-        );
-      case "detailed":
-      case "branded": // backward compatibility
-      default:
-        return (
-          <DetailedInvoiceTemplate
-            invoice={invoice}
-            unit={invoice.unit}
-            property={invoice.property}
-          />
-        );
-    }
-  };
+  // Each tenant's summary holds every month, so changing the month or type needs no new requests.
+  useEffect(() => {
+    requestId.current++;
+    setLoaded({});
+    setExcluded(new Set());
+    setViewing(null);
+    setPhonePreview(false);
+    setQuery("");
+    if (units.length) load(units.map((u) => u.leaseCode!));
+  }, [units, load]);
 
-  const totalAmount = useMemo(
-    () => invoiceData.items.reduce((sum, item) => sum + item.amount, 0),
-    [invoiceData.items]
+  const rows: Row[] = useMemo(
+    () =>
+      units.map((unit) => {
+        const code = unit.leaseCode!;
+        const l = loaded[code];
+        if (!l || l.status === "loading") return { unit, code, state: "loading" };
+        if (l.status === "error") return { unit, code, state: "error" };
+        const invoice = buildInvoiceItems(l.data, year, month, kind, "water");
+        if (!invoice) return { unit, code, state: "none", reason: `Moved in after ${monthLabel(year, month)}` };
+        if (kind === "utilities" && !invoice.items.length) {
+          return { unit, code, state: "none", reason: `No water on the ${MONTHS[month - 1]} bill` };
+        }
+        const meta: InvoiceMeta = {
+          kind,
+          number: `${kind === "utilities" ? "WTR" : "INV"}-${year}${String(month).padStart(2, "0")}-${code}`,
+          issued,
+          year,
+          month,
+          tenant: unit.tenant ?? "Tenant",
+          unit: unit.name,
+          property: property?.name ?? "",
+          address: property?.address,
+          leaseCode: code,
+        };
+        return { unit, code, state: "ready", invoice, meta };
+      }),
+    [units, loaded, year, month, kind, issued, property],
   );
 
-  // ---------- Preview Scroller ----------
-  const scrollerRef = useRef<HTMLDivElement>(null);
-  const scrollBySlide = (dir: -1 | 1) => {
-    const el = scrollerRef.current;
-    if (!el) return;
-    const slide = el.querySelector<HTMLElement>(".invoice-slide");
-    const width = slide?.clientWidth ?? el.clientWidth;
-    el.scrollBy({ left: dir * (width + 16), behavior: "smooth" });
+  const ready = rows.filter((r) => r.state === "ready");
+  const included = ready.filter((r) => !excluded.has(r.code));
+  const failed = rows.filter((r) => r.state === "error");
+  const loading = rows.some((r) => r.state === "loading");
+  const toPay = included.reduce((s, r) => s + Math.max(0, r.invoice!.balance), 0);
+  const inCredit = included.filter((r) => r.invoice!.balance < 0).length;
+
+  const q = query.trim().toLowerCase();
+  const visible = q
+    ? rows.filter((r) => r.unit.name.toLowerCase().includes(q) || (r.unit.tenant ?? "").toLowerCase().includes(q))
+    : rows;
+  const visibleReady = visible.filter((r) => r.state === "ready");
+  const allVisibleIncluded = visibleReady.length > 0 && visibleReady.every((r) => !excluded.has(r.code));
+
+  const current =
+    ready.find((r) => r.code === viewing) ?? (wide ? visibleReady[0] ?? ready[0] : undefined);
+  const currentIndex = current ? visibleReady.indexOf(current) : -1;
+
+  const size: InvoiceSize = kind === "utilities" ? "sixth" : "quarter";
+  const layout = INVOICE_SIZES[size];
+  const printRows = printOnly ? ready.filter((r) => r.code === printOnly) : included;
+  const sheets = useMemo(() => chunk(printRows, layout.perSheet), [printRows, layout.perSheet]);
+
+  const toggle = (code: string) =>
+    setExcluded((prev) => {
+      const next = new Set(prev);
+      next.has(code) ? next.delete(code) : next.add(code);
+      return next;
+    });
+
+  const toggleAllVisible = () =>
+    setExcluded((prev) => {
+      const next = new Set(prev);
+      for (const r of visibleReady) allVisibleIncluded ? next.add(r.code) : next.delete(r.code);
+      return next;
+    });
+
+  const step = (dir: -1 | 1) => {
+    const next = visibleReady[currentIndex + dir];
+    if (next) setViewing(next.code);
   };
 
-  // ---------- Print/Download (A4, 4 per page) ----------
-  const printRootRef = useRef<HTMLDivElement>(null);
+  const open = (row: Row) => {
+    if (row.state !== "ready") return;
+    setViewing(row.code);
+    if (!wide) setPhonePreview(true);
+  };
 
-  const pagesForPrint = useMemo(() => {
-    const pages = chunk(generatedInvoices, 4);
-    return pages;
-  }, [generatedInvoices]);
-
-  const handlePrint = () => {
+  const print = (only?: string) => {
+    flushSync(() => setPrintOnly(only ?? null));
+    window.addEventListener("afterprint", () => setPrintOnly(null), { once: true });
     window.print();
   };
 
-  const handleDownloadPdf = async () => {
-    // Ensure the print DOM exists off-screen to render
-    const root = printRootRef.current;
-    if (!root) return;
+  const pdfName = `${fileName(`${property?.name ?? "Invoices"} ${monthLabel(year, month)} ${kind === "utilities" ? "water bills" : "invoices"}`)}.pdf`;
 
-    // Allow layout flush
-    await new Promise((r) => setTimeout(r, 16));
-
-    const pageNodes = Array.from(
-      root.querySelectorAll<HTMLElement>(".print-page")
-    );
-
-    const pdf = new jsPDF({
-      unit: "mm",
-      format: "a4",
-      orientation: "portrait",
-    });
-    const margin = 10; // mm
-    const renderWidth = 210 - margin * 2; // 190
-    const renderHeight = 297 - margin * 2; // 277
-
-    for (let i = 0; i < pageNodes.length; i++) {
-      const pageEl = pageNodes[i];
-      // Render page DOM to canvas
-      const canvas = await html2canvas(pageEl, {
-        scale: 2,
-        useCORS: true,
-        backgroundColor: "#ffffff",
-        windowWidth: pageEl.scrollWidth,
-        windowHeight: pageEl.scrollHeight,
-      });
-      const imgData = canvas.toDataURL("image/png");
-
-      if (i > 0) pdf.addPage();
-      pdf.addImage(imgData, "PNG", margin, margin, renderWidth, renderHeight);
+  /** Every PDF page is an A4 sheet, exactly what Print prints; `only` limits it to one tenant. */
+  const savePdf = async (only: string | null, name: string) => {
+    flushSync(() => setPrintOnly(only));
+    try {
+      const pages = Array.from(printRef.current?.querySelectorAll<HTMLElement>(".inv-sheet") ?? []);
+      if (!pages.length) return;
+      const { jsPDF } = await import("jspdf");
+      const pdf = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait", compress: true });
+      for (let i = 0; i < pages.length; i++) {
+        setPdfProgress(`${i + 1}/${pages.length}`);
+        const canvas = await capture(pages[i]);
+        if (i) pdf.addPage();
+        pdf.addImage(canvas.toDataURL("image/png"), "PNG", 0, 0, 210, 297, undefined, "FAST");
+      }
+      pdf.save(name);
+    } catch (e) {
+      console.error("Invoice PDF failed", e);
+      toast.error("Could not make the PDF. Print, then Save as PDF, works too.");
+    } finally {
+      setPdfProgress(null);
+      setPrintOnly(null);
     }
-
-    pdf.save("invoices.pdf");
   };
 
-  // ---------- UI ----------
-  if (!mounted) return null;
+  const downloadAll = () => savePdf(null, pdfName);
+  const downloadOne = () =>
+    current?.meta && savePdf(current.code, `${fileName(`${current.meta.number} ${current.unit.tenant ?? ""}`)}.pdf`);
 
-  // Preview modal
-  if (showPreview) {
-    return (
-      <>
-        {/* Off-screen print document root for Download/Print */}
-        <div ref={printRootRef} className="print-root">
-          {/* Build A4 pages with 4 invoices per page in TR, TL, BR, BL order */}
-          {pagesForPrint.map((page, pIdx) => {
-            // Map 4 positions: [TR, TL, BR, BL]
-            const orderClasses = ["pos-tr", "pos-tl", "pos-br", "pos-bl"];
-            return (
-              <div key={pIdx} className="print-page">
-                {page.map((invoice, idx) => (
-                  <div
-                    key={idx}
-                    className={`print-invoice ${orderClasses[idx]}`}
-                  >
-                    <div className="print-scale">
-                      {renderInvoiceTemplate(invoice)}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            );
-          })}
+  const years = Array.from({ length: 11 }, (_, i) => today.getFullYear() - i);
+  const isFuture = (y: number, m: number) =>
+    y > today.getFullYear() || (y === today.getFullYear() && m > today.getMonth() + 1);
+  const chooseYear = (y: number) => {
+    setYear(y);
+    if (isFuture(y, month)) setMonth(today.getMonth() + 1);
+  };
+
+  const busy = pdfProgress !== null;
+  const noPayDetails = !settings.howToPay.trim();
+
+  // ---------- pieces ----------
+
+  const settingsPanel = (
+    <div className="rounded-xl border bg-muted/30 p-4">
+      <div className="mb-3 flex items-start justify-between gap-3">
+        <div>
+          <h3 className="text-sm font-semibold">Invoice details</h3>
+          <p className="text-xs text-muted-foreground">Printed on every invoice. Saved on this device.</p>
         </div>
+        <Button variant="ghost" size="sm" onClick={() => setShowSettings(false)}>
+          Done
+        </Button>
+      </div>
+      <div className="grid gap-3 @2xl/inv:grid-cols-3">
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="inv-company">Company name</Label>
+          <Input id="inv-company" value={settings.company} onChange={(e) => updateSettings({ company: e.target.value })} />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="inv-phone">Phone</Label>
+          <Input id="inv-phone" inputMode="tel" value={settings.phone} onChange={(e) => updateSettings({ phone: e.target.value })} />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="inv-email">Email</Label>
+          <Input id="inv-email" type="email" value={settings.email} onChange={(e) => updateSettings({ email: e.target.value })} />
+        </div>
+        <div className="flex flex-col gap-1.5 @2xl/inv:col-span-2">
+          <Label htmlFor="inv-pay">How to pay</Label>
+          <Textarea
+            id="inv-pay"
+            rows={3}
+            value={settings.howToPay}
+            placeholder={"e.g. M-Pesa Paybill (number)\nAccount: your lease code"}
+            onChange={(e) => updateSettings({ howToPay: e.target.value })}
+          />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="inv-footer">Last line</Label>
+          <Input id="inv-footer" value={settings.footer} onChange={(e) => updateSettings({ footer: e.target.value })} />
+        </div>
+        <div className="flex flex-col gap-1.5 @2xl/inv:col-span-3">
+          <Label htmlFor="inv-note">Message on these invoices (optional, not saved)</Label>
+          <Textarea
+            id="inv-note"
+            rows={2}
+            value={note}
+            placeholder="e.g. Water will be off on Saturday morning for repairs."
+            onChange={(e) => setNote(e.target.value)}
+          />
+        </div>
+      </div>
+    </div>
+  );
 
-        {/* Preview Modal */}
-        <div className="fixed inset-0 bg-black/50 flex items-end justify-center z-50 animate-in fade-in-0 duration-200 sm:items-center no-print">
-          <Card className="w-full max-w-6xl mx-0 sm:mx-4 rounded-b-none sm:rounded-xl gap-4 sm:gap-6 animate-in slide-in-from-bottom-10 duration-300 sm:slide-in-from-bottom-0 sm:zoom-in-95 max-h-[94dvh] sm:max-h-[90vh] overflow-hidden">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <div>
-                <CardTitle className="flex items-center gap-2">
-                  <Receipt className="h-5 w-5" />
-                  Invoice Preview -{" "}
-                  {
-                    invoiceTemplates.find((t) => t.id === invoiceData.template)
-                      ?.name
-                  }
-                </CardTitle>
-                <CardDescription>
-                  {generatedInvoices.length} invoice
-                  {generatedInvoices.length > 1 ? "s" : ""} generated
-                </CardDescription>
+  const rowView = (row: Row) => {
+    const isOn = row.state === "ready" && !excluded.has(row.code);
+    const active = current?.code === row.code && (wide || phonePreview);
+    const inv = row.invoice;
+    let status: React.ReactNode = null;
+    if (row.state === "ready" && inv) {
+      if (kind === "utilities") {
+        status = <span className="truncate">{inv.items[0]?.detail}</span>;
+      } else {
+        const chip =
+          inv.balance < 0
+            ? { text: "In credit", tone: "bg-emerald-50 text-emerald-700" }
+            : inv.balance === 0
+              ? { text: inv.paid > 0 ? "Paid" : "Nothing due", tone: "bg-emerald-50 text-emerald-700" }
+              : inv.paid > 0
+                ? { text: "Part paid", tone: "bg-amber-50 text-amber-700" }
+                : null;
+        status = (
+          <>
+            {chip && <span className={cn("rounded px-1.5 py-0.5 text-[11px] font-medium", chip.tone)}>{chip.text}</span>}
+            <span className="truncate">
+              {inv.paid !== 0 ? `Paid ${ksh(inv.paid)} of ${ksh(inv.total)}` : `Due ${dmy(inv.dueDate).slice(0, 5)}`}
+            </span>
+          </>
+        );
+      }
+    }
+
+    return (
+      <div
+        key={row.code}
+        role={row.state === "ready" ? "button" : undefined}
+        tabIndex={row.state === "ready" ? 0 : -1}
+        onClick={() => open(row)}
+        onKeyDown={(e) => {
+          if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+          e.preventDefault();
+          open(row);
+        }}
+        className={cn(
+          "flex items-center gap-3 border-b px-3 py-2.5 outline-none transition-colors last:border-b-0 focus-visible:bg-muted",
+          row.state === "ready" ? "cursor-pointer hover:bg-muted/60" : "opacity-70",
+          active && "bg-primary/5 shadow-[inset_3px_0_0_var(--primary)]",
+        )}
+      >
+        <div onClick={(e) => e.stopPropagation()} className="flex">
+          <Checkbox
+            checked={isOn}
+            disabled={row.state !== "ready"}
+            onCheckedChange={() => toggle(row.code)}
+            aria-label={`Include unit ${row.unit.name}`}
+          />
+        </div>
+        <span className="flex h-8 min-w-10 items-center justify-center rounded-md bg-muted px-1.5 text-xs font-semibold tabular-nums">
+          {row.unit.name}
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-sm font-medium">{row.unit.tenant ?? "Tenant"}</div>
+          <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+            {row.state === "loading" && <Skeleton className="h-3 w-28" />}
+            {row.state === "none" && <span>{row.reason}</span>}
+            {row.state === "error" && <span className="text-destructive">Could not load</span>}
+            {status}
+          </div>
+        </div>
+        <div className="shrink-0 text-right">
+          {row.state === "loading" && <Skeleton className="ml-auto h-4 w-16" />}
+          {row.state === "ready" && inv && (
+            <>
+              <div className={cn("text-sm font-semibold tabular-nums", inv.balance < 0 && "text-emerald-700")}>
+                KSH {ksh(Math.abs(inv.balance))}
               </div>
-              <div className="flex gap-2">
-                <Button variant="outline" onClick={() => setShowPreview(false)}>
-                  <ArrowLeft className="h-4 w-4 mr-2" />
-                  <span className="hidden sm:inline">Back to Editor</span>
-                  <span className="sm:hidden">Back</span>
-                </Button>
+              <div className="text-[11px] text-muted-foreground">
+                {kind === "utilities" ? "water" : inv.balance < 0 ? "credit" : "to pay"}
+              </div>
+            </>
+          )}
+        </div>
+        {row.state === "ready" && <ChevronRight className={cn("h-4 w-4 shrink-0 text-muted-foreground", wide && "hidden")} />}
+      </div>
+    );
+  };
+
+  const previewToolbar = current && (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex items-center gap-1">
+        <Button variant="outline" size="icon" onClick={() => step(-1)} disabled={currentIndex <= 0} aria-label="Previous invoice">
+          <ChevronLeft className="h-4 w-4" />
+        </Button>
+        <span className="min-w-16 text-center text-sm tabular-nums text-muted-foreground">
+          {currentIndex + 1} of {visibleReady.length}
+        </span>
+        <Button
+          variant="outline"
+          size="icon"
+          onClick={() => step(1)}
+          disabled={currentIndex < 0 || currentIndex >= visibleReady.length - 1}
+          aria-label="Next invoice"
+        >
+          <ChevronRight className="h-4 w-4" />
+        </Button>
+      </div>
+      <div className="flex items-center gap-2">
+        <Button variant="outline" size="sm" onClick={downloadOne} disabled={busy}>
+          <Download className="h-4 w-4" />
+          PDF
+        </Button>
+        <Button variant="outline" size="sm" onClick={() => print(current.code)} disabled={busy}>
+          <Printer className="h-4 w-4" />
+          Print this
+        </Button>
+      </div>
+    </div>
+  );
+
+  const preview = current?.invoice && current.meta && (
+    <div className="flex flex-col gap-3">
+      {previewToolbar}
+      <ScaledInvoice size={size} max={wide ? 1.45 : 1.2}>
+        <Doc invoice={current.invoice} meta={current.meta} settings={settings} note={note} size={size} />
+      </ScaledInvoice>
+      <label className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
+        <Checkbox checked={!excluded.has(current.code)} onCheckedChange={() => toggle(current.code)} />
+        Include in Print all and Download all
+      </label>
+    </div>
+  );
+
+  const list = (
+    <div className="flex min-h-0 flex-col gap-3">
+      {noPayDetails && (
+        <div className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <div className="flex-1">
+            Tenants will not see how to pay.{" "}
+            <button className="font-medium underline underline-offset-2" onClick={() => setShowSettings(true)}>
+              Add payment details
+            </button>
+          </div>
+        </div>
+      )}
+      {failed.length > 0 && !loading && (
+        <div className="flex items-center gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">
+          <span className="flex-1">
+            {failed.length} {failed.length === 1 ? "tenant" : "tenants"} could not load.
+          </span>
+          <Button size="sm" variant="outline" onClick={() => load(failed.map((r) => r.code))}>
+            <RotateCw className="h-4 w-4" />
+            Retry
+          </Button>
+        </div>
+      )}
+      <div className="overflow-hidden rounded-xl border">
+        <div className="flex items-center gap-3 border-b bg-muted/40 px-3 py-2">
+          <Checkbox
+            checked={allVisibleIncluded}
+            disabled={!visibleReady.length}
+            onCheckedChange={toggleAllVisible}
+            aria-label="Select all"
+          />
+          <span className="text-xs font-medium text-muted-foreground">
+            {loading ? "Loading tenants…" : `${ready.length} of ${rows.length} have a bill`}
+          </span>
+          <div className="relative ml-auto w-40 @md/inv:w-56">
+            <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Unit or tenant"
+              className="h-8 pl-7 text-sm"
+              aria-label="Search units or tenants"
+            />
+          </div>
+        </div>
+        <div>
+          {visible.map(rowView)}
+          {visible.length === 0 && (
+            <p className="px-3 py-8 text-center text-sm text-muted-foreground">
+              {rows.length ? `No unit or tenant matches “${query}”.` : "This property has no current tenants."}
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
+  const empty = (
+    <div className="flex h-full flex-col items-center justify-center gap-3 px-6 py-16 text-center">
+      <span className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
+        <Receipt className="h-6 w-6" />
+      </span>
+      <div>
+        <p className="font-medium">Choose a property</p>
+        <p className="text-sm text-muted-foreground">
+          Every tenant&apos;s invoice for {monthLabel(year, month)} appears here to check before printing.
+        </p>
+      </div>
+      {propertiesFailed && <p className="text-sm text-destructive">Properties could not load. Close and open again.</p>}
+    </div>
+  );
+
+  // ---------- layout ----------
+
+  return (
+    <>
+      <div ref={printRef} className="inv-print-root" aria-hidden>
+        {sheets.map((sheet, s) => (
+          <div key={s} className="inv-sheet">
+            {sheet.map((row, i) => (
+              <div
+                key={row.code}
+                className="inv-slot"
+                style={{ left: `${(i % 2) * layout.width}mm`, top: `${Math.floor(i / 2) * layout.height}mm` }}
+              >
+                <Doc invoice={row.invoice!} meta={row.meta!} settings={settings} note={note} size={size} />
+              </div>
+            ))}
+            <i className="inv-cut-v" />
+            {Array.from({ length: layout.perSheet / 2 - 1 }, (_, r) => (
+              <i key={r} className="inv-cut-h" style={{ top: `${(r + 1) * layout.height}mm` }} />
+            ))}
+          </div>
+        ))}
+      </div>
+
+      <div className="no-print fixed inset-0 z-50 flex items-end justify-center bg-black/50 animate-in fade-in-0 duration-200 sm:items-center">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Invoices"
+          className="@container/inv flex h-[94dvh] w-full max-w-6xl flex-col overflow-hidden rounded-t-xl border bg-background shadow-xl animate-in slide-in-from-bottom-10 duration-300 sm:mx-4 sm:h-[90vh] sm:rounded-xl sm:slide-in-from-bottom-0 sm:zoom-in-95"
+        >
+          {/* Header */}
+          <div className="flex items-start justify-between gap-3 border-b px-4 py-3 sm:px-6">
+            <div className="min-w-0">
+              <h2 className="flex items-center gap-2 text-base font-semibold">
+                <Receipt className="h-5 w-5 text-primary" />
+                Invoices
+              </h2>
+              <p className="truncate text-sm text-muted-foreground">
+                {property ? `${property.name} · ${monthLabel(year, month)}` : "Check every tenant's invoice, then print or download"}
+              </p>
+            </div>
+            <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close">
+              <X className="h-4 w-4" />
+            </Button>
+          </div>
+
+          {/* Choices */}
+          <div className="grid grid-cols-2 gap-2 border-b px-4 py-3 sm:px-6 @3xl/inv:flex @3xl/inv:items-center">
+            <Popover open={propertyOpen} onOpenChange={setPropertyOpen}>
+              <PopoverTrigger asChild>
                 <Button
                   variant="outline"
-                  size="icon"
-                  onClick={onClose}
-                  aria-label="Close"
+                  role="combobox"
+                  aria-expanded={propertyOpen}
+                  aria-label="Property"
+                  disabled={!properties}
+                  className="col-span-2 justify-between font-normal @3xl/inv:w-72"
                 >
-                  <X className="h-4 w-4" />
+                  <span className={cn("truncate", !property && "text-muted-foreground")}>
+                    {property ? property.name : properties ? "Select property" : "Loading properties…"}
+                  </span>
+                  <ChevronsUpDown className="h-4 w-4 shrink-0 opacity-50" />
                 </Button>
-              </div>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-4 overflow-y-auto px-3 sm:px-6 max-h-[calc(94dvh-110px)] sm:max-h-[calc(90vh-120px)]">
-              {/* Multi-invoice scroller (horizontal with snap) */}
-              <div className="relative">
-                {generatedInvoices.length > 1 && (
-                  <div className="absolute right-2 -top-12 flex items-center gap-2">
-                    <Button
-                      variant="outline"
-                      size="icon"
-                      onClick={() => scrollBySlide(-1)}
-                      aria-label="Previous invoice"
-                    >
-                      {"<"}
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="icon"
-                      onClick={() => scrollBySlide(1)}
-                      aria-label="Next invoice"
-                    >
-                      {">"}
-                    </Button>
-                  </div>
-                )}
-                <div
-                  ref={scrollerRef}
-                  className="overflow-x-auto overflow-y-hidden snap-x snap-mandatory flex gap-4 pb-2"
-                >
-                  {generatedInvoices.map((invoice, index) => (
-                    <div
-                      key={index}
-                      className="invoice-slide min-w-[92%] md:min-w-[680px] snap-center"
-                    >
-                      {generatedInvoices.length > 1 && (
-                        <div className="mb-3 p-3 bg-muted rounded-lg">
-                          <h3 className="font-medium">
-                            Invoice {index + 1} of {generatedInvoices.length}
-                          </h3>
-                          <p className="text-sm text-muted-foreground">
-                            {invoice.unit.name} - {invoice.unit.tenant}
-                          </p>
-                        </div>
-                      )}
-                      {renderInvoiceTemplate(invoice)}
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Action Bar */}
-              <div className="mt-2 pt-4 border-t bg-background sticky bottom-0">
-                <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-                  <div className="text-sm text-muted-foreground">
-                    {generatedInvoices.length} invoice
-                    {generatedInvoices.length > 1 ? "s" : ""} ready for delivery
-                  </div>
-                  <div className="flex gap-2">
-                    <Button variant="outline" onClick={handleDownloadPdf}>
-                      <Download className="h-4 w-4 mr-2" />
-                      <span className="hidden sm:inline">Download All</span>
-                      <span className="sm:hidden">Download</span>
-                    </Button>
-                    <Button variant="outline" onClick={handlePrint}>
-                      <Printer className="h-4 w-4 mr-2" />
-                      <span className="hidden sm:inline">Print All</span>
-                      <span className="sm:hidden">Print</span>
-                    </Button>
-                    <Button
-                      onClick={() =>
-                        toast.info(
-                          "Email delivery isn't available yet. Use Print or Download."
-                        )
-                      }
-                    >
-                      <Send className="h-4 w-4 mr-2" />
-                      <span className="hidden sm:inline">Send All</span>
-                      <span className="sm:hidden">Send</span>
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-      </>
-    );
-  }
-
-  // Editor modal
-  return (
-    <div className="fixed inset-0 bg-black/50 flex items-end justify-center z-50 animate-in fade-in-0 duration-200 sm:items-center no-print">
-      <Card className="w-full max-w-5xl mx-0 sm:mx-4 rounded-b-none sm:rounded-xl gap-4 sm:gap-6 animate-in slide-in-from-bottom-10 duration-300 sm:slide-in-from-bottom-0 sm:zoom-in-95 max-h-[94dvh] sm:max-h-[90vh] overflow-hidden">
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <div>
-            <CardTitle className="flex items-center gap-2">
-              <Receipt className="h-5 w-5" />
-              Invoice Generator
-            </CardTitle>
-            <CardDescription>
-              Generate and send invoices to tenants
-            </CardDescription>
-          </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={onClose}
-            aria-label="Close"
-          >
-            <X className="h-4 w-4" />
-          </Button>
-        </CardHeader>
-        <CardContent className="overflow-y-auto max-h-[calc(94dvh-110px)] sm:max-h-[calc(90vh-120px)]">
-          {/* Mode */}
-          <div className="mb-6">
-            <Label className="text-sm font-medium">Invoice Mode</Label>
-            <div className="grid grid-cols-1 gap-3 mt-2 sm:grid-cols-2 sm:gap-4">
-              <Card
-                className={`cursor-pointer transition-all ${
-                  invoiceMode === "bulk"
-                    ? "border-primary bg-primary/5"
-                    : "hover:border-muted-foreground/20"
-                }`}
-                onClick={() => setInvoiceMode("bulk")}
-              >
-                <CardContent className="p-4">
-                  <div className="flex items-center gap-2">
-                    <Building className="h-5 w-5" />
-                    <div>
-                      <h4 className="font-medium">Bulk Invoice</h4>
-                      <p className="text-sm text-muted-foreground">
-                        Generate invoices for all units in a property
-                      </p>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-              <Card
-                className={`cursor-pointer transition-all ${
-                  invoiceMode === "individual"
-                    ? "border-primary bg-primary/5"
-                    : "hover:border-muted-foreground/20"
-                }`}
-                onClick={() => setInvoiceMode("individual")}
-              >
-                <CardContent className="p-4">
-                  <div className="flex items-center gap-2">
-                    <Users className="h-5 w-5" />
-                    <div>
-                      <h4 className="font-medium">Individual Invoice</h4>
-                      <p className="text-sm text-muted-foreground">
-                        Generate invoice for specific units
-                      </p>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Main Form */}
-            <div className="lg:col-span-2 space-y-6">
-              {/* Invoice Details */}
-              <Card>
-                <CardHeader className="pb-3">
-                  <CardTitle className="text-sm">Invoice Details</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="flex flex-col gap-2">
-                      <Label>Invoice Type</Label>
-                      <Select
-                        value={invoiceData.invoiceType}
-                        onValueChange={(value) =>
-                          setInvoiceData({ ...invoiceData, invoiceType: value })
-                        }
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Select invoice type" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {invoiceTypes.map((type) => (
-                            <SelectItem key={type.id} value={type.id}>
-                              <div>
-                                <div className="font-medium">{type.name}</div>
-                                <div className="text-xs text-muted-foreground">
-                                  {type.description}
-                                </div>
-                              </div>
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="flex flex-col gap-2">
-                      <Label>Property</Label>
-                      <Popover open={open} onOpenChange={setOpen}>
-                        <PopoverTrigger asChild>
-                          <Button
-                            variant="outline"
-                            role="combobox"
-                            aria-expanded={open}
-                            className="w-full justify-between sm:w-[300px]"
-                          >
-                            {selectedProperty
-                              ? selectedProperty.name
-                              : "Select property"}
-                            <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                          </Button>
-                        </PopoverTrigger>
-                        <PopoverContent className="w-(--radix-popover-trigger-width) p-0 sm:w-[300px]">
-                          <Command>
-                            <CommandInput placeholder="Search property..." />
-                            <CommandEmpty>No property found.</CommandEmpty>
-                            <CommandGroup className="max-h-[300px] overflow-y-auto">
-                              {properties.map((property) => (
-                                <CommandItem
-                                  key={property.id}
-                                  value={property.name}
-                                  onSelect={() => {
-                                    setInvoiceData({
-                                      ...invoiceData,
-                                      property: property.id,
-                                      units: [],
-                                    });
-
-                                    console.log(
-                                      "Lease codes for property:",
-                                      property.name
-                                    );
-                                    property.units.forEach((unit) => {
-                                      console.log(
-                                        `Lease Code: ${unit.leaseCode}`
-                                      );
-                                    });
-                                    setOpen(false);
-                                  }}
-                                >
-                                  <Check
-                                    className={cn(
-                                      "mr-2 h-4 w-4",
-                                      property.id === invoiceData.property
-                                        ? "opacity-100"
-                                        : "opacity-0"
-                                    )}
-                                  />
-                                  {property.name}
-                                  <div className="ml-auto text-xs text-muted-foreground">
-                                    {property.units.length} units
-                                  </div>
-                                </CommandItem>
-                              ))}
-                            </CommandGroup>
-                          </Command>
-                        </PopoverContent>
-                      </Popover>
-                    </div>
-                    {invoiceData.invoiceType === "utilities" && (
-                      <div className="flex flex-col gap-2">
-                        <Label>Utility</Label>
-                        <Select
-                          value={invoiceData.selectedUtility}
-                          onValueChange={(value) =>
-                            setInvoiceData({
-                              ...invoiceData,
-                              selectedUtility: value,
-                            })
-                          }
+              </PopoverTrigger>
+              <PopoverContent className="w-(--radix-popover-trigger-width) min-w-64 p-0" align="start">
+                <Command>
+                  <CommandInput placeholder="Search property…" />
+                  <CommandList className="max-h-72">
+                    <CommandEmpty>No property found.</CommandEmpty>
+                    <CommandGroup>
+                      {(properties ?? []).map((p) => (
+                        <CommandItem
+                          key={p.id}
+                          value={p.name}
+                          onSelect={() => {
+                            setPropertyId(p.id);
+                            setPropertyOpen(false);
+                          }}
                         >
-                          <SelectTrigger>
-                            <SelectValue placeholder="Select utility" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {utilities.map((utility) => (
-                              <SelectItem
-                                key={utility.id}
-                                value={utility.id}
-                                disabled={!utility.selectable}
-                                className={
-                                  !utility.selectable
-                                    ? "opacity-50 cursor-not-allowed"
-                                    : ""
-                                }
-                              >
-                                {utility.name}
-                                {!utility.selectable && (
-                                  <span className="ml-2 text-xs text-muted-foreground">
-                                    (Coming soon)
-                                  </span>
-                                )}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-2 gap-4">
-                    {/* Year Picker */}
-                    <div className="flex flex-col gap-2">
-                      <Label>Invoice Year</Label>
-                      <Popover open={yearOpen} onOpenChange={setYearOpen}>
-                        <PopoverTrigger asChild>
-                          <Button
-                            variant="outline"
-                            className="w-full justify-start text-left font-normal"
-                          >
-                            <Calendar className="mr-2 h-4 w-4" />
-                            {invoiceData.year}
-                          </Button>
-                        </PopoverTrigger>
-                        <PopoverContent className="w-auto p-0">
-                          <div className="grid grid-cols-3 gap-1 p-2">
-                            {years.map((year) => (
-                              <Button
-                                key={year}
-                                variant={
-                                  year === invoiceData.year
-                                    ? "default"
-                                    : "ghost"
-                                }
-                                onClick={() => {
-                                  setInvoiceData({ ...invoiceData, year });
-                                  setYearOpen(false);
-                                }}
-                                className="h-8 w-16"
-                              >
-                                {year}
-                              </Button>
-                            ))}
-                          </div>
-                        </PopoverContent>
-                      </Popover>
-                    </div>
-
-                    {/* Month Picker */}
-                    <div className="flex flex-col gap-2">
-                      <Label>Invoice Month</Label>
-                      <Popover open={monthOpen} onOpenChange={setMonthOpen}>
-                        <PopoverTrigger asChild>
-                          <Button
-                            variant="outline"
-                            className="w-full justify-start text-left font-normal"
-                          >
-                            <Calendar className="mr-2 h-4 w-4" />
-                            {
-                              months.find((m) => m.value === invoiceData.month)
-                                ?.name
-                            }
-                          </Button>
-                        </PopoverTrigger>
-                        <PopoverContent className="w-auto p-0">
-                          <div className="grid grid-cols-3 gap-1 p-2">
-                            {months.map((month) => (
-                              <Button
-                                key={month.value}
-                                variant={
-                                  month.value === invoiceData.month
-                                    ? "default"
-                                    : "ghost"
-                                }
-                                onClick={() => {
-                                  setInvoiceData({
-                                    ...invoiceData,
-                                    month: month.value,
-                                  });
-                                  setMonthOpen(false);
-                                }}
-                                className="h-8 w-24"
-                              >
-                                {month.name}
-                              </Button>
-                            ))}
-                          </div>
-                        </PopoverContent>
-                      </Popover>
-                    </div>
-                  </div>{" "}
-                </CardContent>
-              </Card>
-
-              {/* Units */}
-              {selectedProperty && (
-                <Card>
-                  <CardHeader className="pb-3">
-                    <div className="flex items-center justify-between">
-                      <CardTitle className="text-sm">Select Units</CardTitle>
-                      {invoiceMode === "bulk" && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={selectAllUnits}
-                        >
-                          Select All
-                        </Button>
-                      )}
-                    </div>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      {selectedProperty.units.map((unit) => (
-                        <div
-                          key={unit.id}
-                          className={`p-3 border rounded-lg cursor-pointer transition-all ${
-                            invoiceData.units.includes(unit.id)
-                              ? "border-primary bg-primary/5"
-                              : "hover:border-muted-foreground/20"
-                          }`}
-                          onClick={() => toggleUnit(unit.id)}
-                        >
-                          <div className="flex items-center justify-between">
-                            <div>
-                              <p className="font-medium text-sm">{unit.name}</p>
-                              <p className="text-xs text-muted-foreground">
-                                {unit.tenant}
-                              </p>
-                              <p className="text-xs text-green-600">
-                                KSH {unit.rent.toLocaleString()}/month
-                              </p>
-                            </div>
-                            <Checkbox
-                              checked={invoiceData.units.includes(unit.id)}
-                              onCheckedChange={() => toggleUnit(unit.id)}
-                            />
-                          </div>
-                        </div>
+                          <Check className={cn("h-4 w-4", p.id === propertyId ? "opacity-100" : "opacity-0")} />
+                          <span className="truncate">{p.name}</span>
+                          <span className="ml-auto text-xs text-muted-foreground">{p.units.filter((u) => u.leaseCode).length}</span>
+                        </CommandItem>
                       ))}
-                    </div>
-                  </CardContent>
-                </Card>
-              )}
+                    </CommandGroup>
+                  </CommandList>
+                </Command>
+              </PopoverContent>
+            </Popover>
 
-              {/* Items */}
-              <Card>
-                <CardHeader className="pb-3">
-                  <div className="flex items-center justify-between">
-                    <CardTitle className="text-sm">Invoice Items</CardTitle>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={addInvoiceItem}
-                    >
-                      <Plus className="h-4 w-4 mr-1" />
-                      Add Item
-                    </Button>
-                  </div>
-                </CardHeader>
-                <CardContent>
-                  <div className="space-y-3">
-                    {invoiceData.items.map((item) => (
-                      <div
-                        key={item.id}
-                        className="grid grid-cols-6 gap-2 items-end p-3 bg-muted/30 rounded-lg sm:grid-cols-12"
-                      >
-                        <div className="col-span-5">
-                          <Label className="text-xs">Description</Label>
-                          <Input
-                            value={item.description}
-                            onChange={(e) =>
-                              updateInvoiceItem(
-                                item.id,
-                                "description",
-                                e.target.value
-                              )
-                            }
-                            placeholder="Item description"
-                            className="h-8"
-                          />
-                        </div>
-                        <div className="col-span-2 max-sm:order-3">
-                          <Label className="text-xs">Quantity</Label>
-                          <Input
-                            type="number"
-                            value={item.quantity}
-                            onChange={(e) =>
-                              updateInvoiceItem(
-                                item.id,
-                                "quantity",
-                                Number.parseFloat(e.target.value) || 0
-                              )
-                            }
-                            className="h-8"
-                          />
-                        </div>
-                        <div className="col-span-2 max-sm:order-3">
-                          <Label className="text-xs">Rate</Label>
-                          <Input
-                            type="number"
-                            value={item.rate}
-                            onChange={(e) =>
-                              updateInvoiceItem(
-                                item.id,
-                                "rate",
-                                Number.parseFloat(e.target.value) || 0
-                              )
-                            }
-                            className="h-8"
-                          />
-                        </div>
-                        <div className="col-span-2 max-sm:order-3">
-                          <Label className="text-xs">Amount</Label>
-                          <Input
-                            value={`KSH ${item.amount.toLocaleString()}`}
-                            readOnly
-                            className="h-8 bg-muted"
-                          />
-                        </div>
-                        <div className="col-span-1 flex justify-end max-sm:order-2 sm:block">
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => removeInvoiceItem(item.id)}
-                            className="h-8 w-8"
-                            aria-label="Remove item"
-                          >
-                            <Minus className="h-3 w-3" />
-                          </Button>
-                        </div>
-                      </div>
-                    ))}
-                    {invoiceData.items.length === 0 && (
-                      <div className="text-center py-8 text-muted-foreground">
-                        <Receipt className="h-8 w-8 mx-auto mb-2 opacity-50" />
-                        <p className="text-sm">No items added yet</p>
-                        <p className="text-xs">
-                          Click "Add Item" to get started
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                  {invoiceData.items.length > 0 && (
-                    <div className="mt-4 pt-4 border-t">
-                      <div className="flex justify-between items-center">
-                        <span className="font-medium">Total Amount:</span>
-                        <span className="text-lg font-bold text-green-600">
-                          KSH {totalAmount.toLocaleString()}
-                        </span>
-                      </div>
+            <Select value={String(month)} onValueChange={(v) => setMonth(Number(v))}>
+              <SelectTrigger aria-label="Month" className="w-full @3xl/inv:w-36">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {MONTHS.map((name, i) => (
+                  <SelectItem key={name} value={String(i + 1)} disabled={isFuture(year, i + 1)}>
+                    {name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={String(year)} onValueChange={(v) => chooseYear(Number(v))}>
+              <SelectTrigger aria-label="Year" className="w-full @3xl/inv:w-24">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {years.map((y) => (
+                  <SelectItem key={y} value={String(y)}>
+                    {y}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <div className="flex rounded-md border p-0.5" role="radiogroup" aria-label="Invoice type">
+              {KINDS.map((k) => (
+                <button
+                  key={k.id}
+                  role="radio"
+                  aria-checked={kind === k.id}
+                  onClick={() => setKind(k.id)}
+                  className={cn(
+                    "flex-1 whitespace-nowrap rounded px-3 py-1.5 text-sm transition-colors",
+                    kind === k.id ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {k.name}
+                </button>
+              ))}
+            </div>
+
+            <Button
+              variant={showSettings ? "secondary" : "outline"}
+              onClick={() => setShowSettings((v) => !v)}
+              className="relative @3xl/inv:ml-auto"
+            >
+              <Settings2 className="h-4 w-4" />
+              Invoice details
+              {noPayDetails && <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-amber-500" />}
+            </Button>
+          </div>
+
+          {/* Body */}
+          <div ref={bodyRef} className="flex min-h-0 flex-1 flex-col">
+            {showSettings && <div className="max-h-[55%] shrink-0 overflow-y-auto border-b px-4 py-3 sm:px-6">{settingsPanel}</div>}
+            {!property ? (
+              empty
+            ) : wide ? (
+              <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
+                <div className="min-h-0 overflow-y-auto px-6 py-4">{list}</div>
+                <div className="min-h-0 overflow-y-auto border-l bg-muted/30 px-6 py-4">
+                  {preview ?? (
+                    <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
+                      {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : "No invoice to preview for this month."}
                     </div>
                   )}
-                </CardContent>
-              </Card>
-
-              {/* Notes */}
-              <Card>
-                <CardHeader className="pb-3">
-                  <CardTitle className="text-sm">Additional Notes</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <Textarea
-                    value={invoiceData.notes}
-                    onChange={(e) =>
-                      setInvoiceData({ ...invoiceData, notes: e.target.value })
-                    }
-                    placeholder="Add any additional notes or payment instructions..."
-                    rows={3}
-                  />
-                </CardContent>
-              </Card>
-            </div>
-
-            {/* Sidebar */}
-            <div className="space-y-4">
-              {/* Template */}
-              <Card>
-                <CardHeader className="pb-3">
-                  <CardTitle className="text-sm">Invoice Template</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  {invoiceTemplates.map((template) => (
-                    <div
-                      key={template.id}
-                      className={`p-2 border rounded cursor-pointer transition-all ${
-                        invoiceData.template === template.id
-                          ? "border-primary bg-primary/5"
-                          : "hover:border-muted-foreground/20"
-                      }`}
-                      onClick={() =>
-                        setInvoiceData({
-                          ...invoiceData,
-                          template: template.id,
-                        })
-                      }
-                    >
-                      <p className="font-medium text-sm">{template.name}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {template.description}
-                      </p>
-                    </div>
-                  ))}
-                </CardContent>
-              </Card>
-
-              {/* Delivery */}
-              <Card>
-                <CardHeader className="pb-3">
-                  <CardTitle className="text-sm">Delivery Method</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  {[
-                    {
-                      id: "email",
-                      name: "Email",
-                      icon: Mail,
-                      disabled: true,
-                      tooltip: "Emailing is currently unavailable",
-                    },
-                    { id: "print", name: "Print", icon: Printer },
-                    { id: "download", name: "Download", icon: FileText },
-                  ].map((method) => (
-                    <div
-                      key={method.id}
-                      className={`flex items-center space-x-2 ${
-                        method.disabled ? "opacity-70 cursor-not-allowed" : ""
-                      }`}
-                    >
-                      <Checkbox
-                        id={method.id}
-                        checked={invoiceData.deliveryMethod.includes(method.id)}
-                        onCheckedChange={() =>
-                          !method.disabled && toggleDeliveryMethod(method.id)
-                        }
-                        disabled={method.disabled}
-                      />
-                      <Label
-                        htmlFor={method.id}
-                        className={`flex items-center gap-2 text-sm ${
-                          method.disabled ? "cursor-not-allowed" : ""
-                        }`}
-                      >
-                        <method.icon className="h-3 w-3" />
-                        {method.name}
-                        {method.disabled && (
-                          <span className="ml-2 text-xs text-muted-foreground">
-                            (Unavailable)
-                          </span>
-                        )}
-                      </Label>
-                    </div>
-                  ))}
-                </CardContent>
-              </Card>
-
-              {/* Summary */}
-              <Card className="border-primary/20 bg-primary/5">
-                <CardHeader className="pb-3">
-                  <CardTitle className="text-sm">Invoice Summary</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-2 text-xs">
-                  <div className="flex justify-between">
-                    <span>Mode:</span>
-                    <Badge variant="secondary">{invoiceMode}</Badge>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Property:</span>
-                    <span>{selectedProperty?.name || "Not selected"}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Units:</span>
-                    <span>{invoiceData.units.length}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Items:</span>
-                    <span>{invoiceData.items.length}</span>
-                  </div>
-                  <div className="flex justify-between font-medium">
-                    <span>Total:</span>
-                    <span>KSH {totalAmount.toLocaleString()}</span>
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
+                </div>
+              </div>
+            ) : phonePreview && preview ? (
+              <div className="min-h-0 flex-1 overflow-y-auto bg-muted/30 px-4 py-3">
+                <Button variant="ghost" size="sm" className="-ml-2 mb-2" onClick={() => setPhonePreview(false)}>
+                  <ArrowLeft className="h-4 w-4" />
+                  All tenants
+                </Button>
+                {preview}
+              </div>
+            ) : (
+              <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">{list}</div>
+            )}
           </div>
 
           {/* Actions */}
-          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mt-6 pt-4 border-t">
+          <div className="flex flex-col gap-2 border-t bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 @2xl/inv:flex-row @2xl/inv:items-center @2xl/inv:justify-between">
             <div className="text-sm text-muted-foreground">
-              {invoiceData.units.length > 0
-                ? `Ready to generate ${invoiceData.units.length} invoice${
-                    invoiceData.units.length > 1 ? "s" : ""
-                  }`
-                : "Select units and add items to continue"}
+              {property ? (
+                <>
+                  <span className="font-medium text-foreground">{included.length}</span> selected · KSH{" "}
+                  <span className="font-medium text-foreground">{ksh(toPay)}</span>
+                  {kind === "utilities" ? " water" : " to pay"}
+                  {inCredit > 0 && ` · ${inCredit} in credit`}
+                </>
+              ) : (
+                "Nothing selected yet"
+              )}
             </div>
-            <div className="flex gap-2">
-              <Button variant="outline" onClick={onClose}>
-                Cancel
+            <div className="grid grid-cols-2 gap-2 @2xl/inv:flex">
+              <Button variant="outline" onClick={downloadAll} disabled={!included.length || busy}>
+                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+                {busy ? `Preparing ${pdfProgress}` : "Download PDF"}
               </Button>
-              <Button
-                variant="outline"
-                onClick={handlePreviewInvoice}
-                disabled={
-                  invoiceData.units.length === 0 ||
-                  isGeneratingPreview ||
-                  !invoiceData.invoiceType
-                }
-              >
-                {isGenerating ? (
-                  <div className="flex items-center">
-                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                    Generating...
-                  </div>
-                ) : (
-                  <>
-                    <Eye className="h-4 w-4 mr-2" />
-                    Preview
-                  </>
-                )}
-              </Button>
-              <Button
-                onClick={handleGenerateInvoice}
-                disabled={
-                  invoiceData.units.length === 0 ||
-                  isGenerating ||
-                  !invoiceData.invoiceType
-                }
-              >
-                {isGenerating ? (
-                  <div className="flex items-center">
-                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                    Generating...
-                  </div>
-                ) : (
-                  <>
-                    <Send className="h-4 w-4 mr-2" />
-                    Generate & Send
-                  </>
-                )}
+              <Button onClick={() => print()} disabled={!included.length || busy}>
+                <Printer className="h-4 w-4" />
+                Print {included.length || ""}
               </Button>
             </div>
           </div>
-        </CardContent>
-      </Card>
-    </div>
+        </div>
+      </div>
+    </>
   );
 }

@@ -1,99 +1,332 @@
-/* Screen: keep print DOM off-screen but measurable for PDF generation */
-@media screen {
-    .print-root {
-      position: absolute;
-      left: -10000px;
-      top: 0;
-      width: 210mm; /* A4 width to match print metrics */
-    }
-  }
-  
-  /* Print: zero page margins, 4 invoices per page with a small cut gutter */
-  @media print {
-    @page {
-      size: A4 portrait;
-      margin: 0; /* remove all page margins */
-    }
-  
-    html, body {
-      width: 210mm;
-      height: 297mm;
-      margin: 0;      /* remove body margins */
-      padding: 0;     /* remove body padding */
-      background: #fff;
-    }
-  
-    /* Hide everything except the print-root subtree */
-    body * {
-      visibility: hidden !important;
-    }
-    .print-root,
-    .print-root * {
-      visibility: visible !important;
-    }
+/*
+  Invoice document, A4 sheets and print rules.
+  Plain hex colours only: html2canvas (Download PDF) cannot read oklch/lab, which the app theme uses.
+  One invoice is a quarter of A4 (105 x 148.5 mm); sheets hold four, cut along the dashed lines.
+*/
 
-    .print-root {
-      display: block !important;
-      background: #fff !important; /* force white background */
-    }
-  
-    /* One A4 page (no outer margins) */
-    .print-page {
-      /* Page math and gutters (adjust as needed) */
-      --page-w: 210mm;
-      --page-h: 297mm;
-      --gutter-v: 3mm; /* vertical gutter between left/right invoices */
-      --gutter-h: 3mm; /* horizontal gutter between top/bottom invoices */
-      --col-w: calc((var(--page-w) - var(--gutter-v)) / 2);
-      --row-h: calc((var(--page-h) - var(--gutter-h)) / 2);
-  
-      position: relative;
-      width: var(--page-w);
-      height: var(--page-h);
-      page-break-after: always;
-      break-after: page;
-      box-sizing: border-box;
-      margin: 0;   /* no outer page margin */
-      padding: 0;  /* no outer page padding */
-    }
-  
-    /* Fixed quadrants: 2 x 2. No extra padding here; styling stays inside invoice. */
-    .print-invoice {
-      position: absolute;
-      box-sizing: border-box;
-      width: var(--col-w);
-      height: var(--row-h);
-      margin: 0;
-      padding: 0;    /* no quadrant padding */
-      overflow: hidden;
-    }
-  
-    /* Position order per page: TR, TL, BR, BL (per your requirement) */
-    .pos-tl { left: 0;                                      top: 0; }
-    .pos-tr { left: calc(var(--col-w) + var(--gutter-v));   top: 0; }
-    .pos-bl { left: 0;                                      top: calc(var(--row-h) + var(--gutter-h)); }
-    .pos-br { left: calc(var(--col-w) + var(--gutter-v));   top: calc(var(--row-h) + var(--gutter-h)); }
-  
-    /* Scale inner invoice to fit quadrant exactly while keeping its own styling */
-    .print-invoice .print-scale {
-      --scale: 0.82; /* increase/decrease if you see clipping or too much whitespace */
-      transform: scale(var(--scale));
-      transform-origin: top left;
-      width: calc(100% / var(--scale));
-    }
-  
-    /* Keep template max widths from squeezing in print */
-    .print-invoice .max-w-2xl,
-    .print-invoice .max-w-lg,
-    .print-invoice .mx-auto {
-      max-width: 100% !important;
-      margin-left: 0 !important;
-      margin-right: 0 !important;
-    }
-  
-    /* Ensure on-screen modals/controls never print */
-    .no-print {
-      display: none !important;
-    }
+.inv-doc,
+.inv-doc *,
+.inv-doc *::before,
+.inv-doc *::after,
+.inv-sheet,
+.inv-sheet * {
+  border-color: #e5e7eb;
+  outline-color: #e5e7eb;
+}
+
+.inv-doc {
+  box-sizing: border-box;
+  position: relative;
+  width: 105mm;
+  height: 148.5mm;
+  padding: 7mm 7mm 6mm;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #ffffff;
+  color: #111827;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: calc(10pt * var(--inv-fit, 1));
+  line-height: 1.32;
+  font-variant-numeric: tabular-nums;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.inv-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+.inv-muted {
+  color: #4b5563;
+}
+
+/* Header */
+.inv-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 3mm;
+  padding-bottom: 2.4mm;
+  border-bottom: 0.6mm solid #7e22ce;
+}
+.inv-company {
+  font-size: 1.22em;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.inv-contact {
+  margin-top: 0.25em;
+  font-size: 0.86em;
+  color: #374151;
+}
+.inv-title {
+  flex-shrink: 0;
+  text-align: right;
+}
+.inv-kicker {
+  font-size: 0.8em;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #7e22ce;
+}
+.inv-number {
+  margin-top: 0.25em;
+  font-size: 0.86em;
+  color: #111827;
+}
+
+/* Who and when */
+.inv-parties {
+  display: flex;
+  justify-content: space-between;
+  gap: 4mm;
+  margin-top: 3.2mm;
+}
+.inv-label {
+  margin-bottom: 0.3em;
+  font-size: 0.8em;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #374151;
+}
+.inv-tenant {
+  font-size: 1.08em;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.inv-meta {
+  flex-shrink: 0;
+  font-size: 0.95em;
+}
+.inv-meta-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 3mm;
+}
+.inv-meta-row > span:first-child {
+  color: #4b5563;
+}
+.inv-meta-row > span:last-child {
+  font-weight: 600;
+  text-align: right;
+}
+
+/* Lines */
+.inv-lines {
+  margin-top: 3.4mm;
+}
+.inv-lines-head,
+.inv-line,
+.inv-sum-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 3mm;
+}
+.inv-lines-head {
+  padding-bottom: 1.1mm;
+  border-bottom: 0.25mm solid #9ca3af;
+  font-size: 0.8em;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #374151;
+}
+.inv-group {
+  padding: 1.8mm 0 0.3mm;
+  font-size: 0.8em;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #7e22ce;
+}
+.inv-line {
+  padding: 1.1mm 0;
+  border-bottom: 0.2mm solid #e5e7eb;
+}
+.inv-line-amount,
+.inv-sum-row > span:last-child {
+  flex-shrink: 0;
+  white-space: nowrap;
+  text-align: right;
+}
+.inv-detail {
+  display: block;
+  margin-top: 0.1em;
+  font-size: 0.86em;
+  color: #374151;
+}
+.inv-credit {
+  color: #047857;
+}
+
+/* Totals */
+.inv-sum {
+  margin-top: 1.6mm;
+}
+.inv-sum-row {
+  padding: 0.8mm 0;
+}
+.inv-sum-row.inv-strong {
+  font-weight: 700;
+}
+.inv-due {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 3mm;
+  margin-top: 2mm;
+  padding: 2.4mm 3mm;
+  border: 0.35mm solid #7e22ce;
+  border-radius: 1.6mm;
+  background: #f7f2ff;
+}
+.inv-due.inv-due-clear {
+  border-color: #10b981;
+  background: #ecfdf5;
+}
+.inv-due-label {
+  font-weight: 700;
+}
+.inv-due-sub {
+  margin-top: 0.1em;
+  font-size: 0.88em;
+  color: #374151;
+}
+.inv-due-amount {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-size: 1.6em;
+  font-weight: 800;
+}
+
+/* How to pay, message, footer */
+.inv-pay {
+  margin-top: 3.2mm;
+  padding-top: 2.4mm;
+  border-top: 0.2mm dashed #d1d5db;
+}
+.inv-pre {
+  white-space: pre-line;
+}
+.inv-note {
+  margin-top: 2.6mm;
+  padding: 1.8mm 2.4mm;
+  border-radius: 1.2mm;
+  background: #f9fafb;
+  font-size: 0.9em;
+  white-space: pre-line;
+}
+.inv-foot {
+  margin-top: auto;
+  padding-top: 2mm;
+  text-align: center;
+  font-size: 0.86em;
+  color: #374151;
+}
+
+/* Water bills are short: a sixth of A4 (105 x 99 mm), six per sheet */
+.inv-doc.inv-sixth {
+  height: 99mm;
+  padding: 6mm 7mm 5mm;
+}
+.inv-sixth .inv-parties {
+  margin-top: 2.4mm;
+}
+.inv-sixth .inv-lines {
+  margin-top: 2mm;
+}
+.inv-sixth .inv-lines-head {
+  display: none;
+}
+.inv-sixth .inv-pay {
+  margin-top: 2.4mm;
+  padding-top: 1.8mm;
+}
+
+/* A4 sheet, cut along the dashed lines; each slot is placed inline by the generator */
+.inv-sheet {
+  position: relative;
+  box-sizing: border-box;
+  width: 210mm;
+  height: 297mm;
+  overflow: hidden;
+  background: #ffffff;
+  color: #111827;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+.inv-slot {
+  position: absolute;
+  width: 105mm;
+}
+.inv-cut-v {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 105mm;
+  border-left: 0.2mm dashed #c4c4c4;
+}
+.inv-cut-h {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 0.2mm dashed #c4c4c4;
+}
+
+/* Off-screen but laid out, so Download PDF captures exactly what Print prints */
+@media screen {
+  .inv-print-root {
+    position: absolute;
+    left: -10000px;
+    top: 0;
+    pointer-events: none;
   }
-  
+}
+
+/* Its own page box, so other prints in the app keep their margins */
+@page invoice-sheet {
+  size: A4 portrait;
+  margin: 0;
+}
+
+/*
+  Only while the invoice screen is open (it holds .inv-print-root), and on any page of the app:
+  everything else is removed, the layout around the sheets is flattened so no wrapper can clip
+  or add pages, and each sheet prints on its own A4 page.
+*/
+@media print {
+  body:has(.inv-print-root) *:not(:has(.inv-print-root)):not(.inv-print-root):not(.inv-print-root *) {
+    display: none !important;
+  }
+  html:has(.inv-print-root),
+  body:has(.inv-print-root),
+  body:has(.inv-print-root) :has(.inv-print-root) {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    transform: none !important;
+    background: #ffffff !important;
+  }
+  .inv-print-root {
+    display: block !important;
+    position: static !important;
+  }
+  .inv-sheet {
+    page: invoice-sheet;
+    break-after: page;
+    page-break-after: always;
+  }
+  .inv-sheet:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+}

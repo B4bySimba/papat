@@ -8,7 +8,7 @@ import { AccessProvider } from "@/components/AccessProvider";
 import { fetchMe } from "@/lib/backend";
 
 export const metadata: Metadata = {
-  title: "Papat Properties Limited",
+  title: "Papat Properties",
   description: "Manage properties, tenants, and payments with ease.",
 };
 

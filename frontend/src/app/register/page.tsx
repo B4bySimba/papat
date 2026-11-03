@@ -10,7 +10,7 @@ export default function SignUpPage() {
             <div className="bg-primary text-primary-foreground flex size-6 items-center justify-center rounded-md">
               <GalleryVerticalEnd className="size-4" />
             </div>
-            Papat Properties Ltd.
+            Papat Properties
           </a>
         </div>
         <div className="flex flex-1 items-center justify-center">
