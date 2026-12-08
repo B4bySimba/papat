@@ -21,7 +21,7 @@ export async function POST(req: NextRequest) {
     }
 
     const result = await res.json();
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true, note: result.note });
   } catch (error) {
     console.error("Edit error:", error);
     return NextResponse.json(

@@ -101,7 +101,10 @@ export default function TransactionsPage() {
         throw new Error("Update failed");
       }
 
-      toast.success("Transaction updated successfully");
+      const { note } = await res.json().catch(() => ({}));
+      toast.success("Transaction updated successfully", note ? { description: note } : undefined);
+      // A date that moved it to another tenancy changes its unit and tenant, so reload the rows.
+      if (note) return table.refresh();
 
       // Update local state to reflect the edit without refetching
       if (changes.date) changes.date = changes.date.split("-").reverse().join("/");

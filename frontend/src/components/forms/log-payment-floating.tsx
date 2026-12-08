@@ -8,7 +8,7 @@ import { DateInput } from "@/components/DateInput";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { DollarSign, X, Check, ChevronDown, ChevronsUpDown, Loader2 } from "lucide-react";
+import { DollarSign, X, Check, ChevronDown, ChevronsUpDown, Loader2, Info } from "lucide-react";
 import {
   Popover,
   PopoverContent,
@@ -293,6 +293,23 @@ export function LogPaymentFloating({
       ("tenancies" in tenancies.data && tenancies.data.tenancies.some((t) => t.code === code)))
       ? tenancies.data
       : null;
+  // A moved tenant's payment is filed on the tenancy they had on its date, whichever of their codes is typed.
+  const [filedOn, setFiledOn] = useState<{ query: string; note: string | null } | null>(null);
+  const filedOnQuery = code && formData.date ? `code=${encodeURIComponent(code)}&date=${formData.date}` : "";
+  useEffect(() => {
+    if (!filedOnQuery) return;
+    let live = true;
+    const timer = setTimeout(async () => {
+      const res = await fetch(`/api/payment/filed-on?${filedOnQuery}`).catch(() => null);
+      const found = res?.ok ? await res.json().catch(() => null) : null;
+      if (live) setFiledOn({ query: filedOnQuery, note: found?.note ?? null });
+    }, 300);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [filedOnQuery]);
+  const movedNote = filedOn?.query === filedOnQuery ? filedOn.note : null;
   const unitTenancies = shownTenancies && !("error" in shownTenancies) ? shownTenancies : null;
   const currentTenancy = unitTenancies?.tenancies.find((t) => t.current);
   const pastTenancies = unitTenancies?.tenancies.filter((t) => !t.current) ?? [];
@@ -409,6 +426,12 @@ export function LogPaymentFloating({
                       </>
                     )}
                   </div>
+                )}
+                {movedNote && (
+                  <p role="status" className="mt-2 flex gap-1.5 rounded-md border border-blue-200 bg-blue-50 p-2 text-xs text-blue-900">
+                    <Info className="mt-0.5 size-3 shrink-0" />
+                    {movedNote}
+                  </p>
                 )}
               </div>
 

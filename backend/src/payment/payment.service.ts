@@ -28,13 +28,21 @@ import {
 
 const TENANCY = {
   id: true,
+  code: true,
+  tenantId: true,
   unitId: true,
   houseId: true,
   startDate: true,
   terminationDate: true,
   tenant: { select: { name: true } },
   unit: { select: { number: true } },
+  movedFrom: { select: { id: true, terminationDate: true } },
+  movedTo: { select: { id: true } },
 } satisfies Prisma.LeaseSelect;
+type Tenancy = Prisma.LeaseGetPayload<{ select: typeof TENANCY }>;
+
+const movedNote = (lease: Tenancy, date: Date) =>
+  `${lease.tenant.name} moved units and lived in unit ${lease.unit.number} on ${date.toLocaleDateString('en-GB')}, so this payment belongs to that tenancy (${lease.code}).`;
 
 export interface MonthTotals {
   month: string;
@@ -463,7 +471,7 @@ export class PaymentService {
   }
 
   /** A payment dated outside its tenancy is refused until staff confirm it, naming who lived in the unit that day. */
-  private async checkTenancy(lease: Prisma.LeaseGetPayload<{ select: typeof TENANCY }>, date: Date) {
+  private async checkTenancy(lease: Tenancy, date: Date) {
     const before = endOfLocalDay(date) < lease.startDate;
     if (!before && !(lease.terminationDate && date > endOfLocalDay(lease.terminationDate))) return;
 
@@ -493,18 +501,39 @@ export class PaymentService {
     );
   }
 
+  /** A moved tenant's payment belongs to the tenancy they were in on its date; the move day stays with the one they left. */
+  private async tenancyOn(lease: Tenancy, date: Date): Promise<Tenancy> {
+    const next =
+      lease.movedTo && lease.terminationDate && date > endOfLocalDay(lease.terminationDate)
+        ? lease.movedTo.id
+        : lease.movedFrom?.terminationDate && date <= endOfLocalDay(lease.movedFrom.terminationDate)
+          ? lease.movedFrom.id
+          : null;
+    if (next === null) return lease;
+    return this.tenancyOn(await prisma.lease.findUniqueOrThrow({ where: { id: next }, select: TENANCY }), date);
+  }
+
+  /** The tenancy a payment with this code and date is filed on, with a note when a move sends it to another one. */
+  async filedOn(code: string, date: Date) {
+    const typed = await prisma.lease.findUnique({ where: { code }, select: TENANCY });
+    if (!typed) throw new HttpException('Lease not found.', HttpStatus.NOT_FOUND);
+    const lease = await this.tenancyOn(typed, date);
+    return { code: lease.code, note: lease.id === typed.id ? null : movedNote(lease, date) };
+  }
+
   async createPayment(createPaymentDto: Prisma.paymentCreateInput, allowOutsideTenancy = false) {
     try {
       const leaseCode = (createPaymentDto.lease as any).connect.code;
 
-      const lease = await prisma.lease.findFirst({
+      const typed = await prisma.lease.findFirst({
         where: { code: leaseCode },
-        select: { ...TENANCY, tenantId: true },
+        select: TENANCY,
       });
 
-      if (!lease) {
+      if (!typed) {
         throw new HttpException('Lease not found.', HttpStatus.NOT_FOUND);
       }
+      const lease = await this.tenancyOn(typed, createPaymentDto.date as Date);
 
       if (!allowOutsideTenancy) await this.checkTenancy(lease, createPaymentDto.date as Date);
 
@@ -954,12 +983,21 @@ export class PaymentService {
     if (!payment?.manualInput) return null;
 
     const date = updatePaymentDto.date ? new Date(updatePaymentDto.date as any) : undefined;
-    if (date && payment.lease && !allowOutsideTenancy) await this.checkTenancy(payment.lease, date);
+    const lease = date && payment.lease ? await this.tenancyOn(payment.lease, date) : payment.lease;
+    if (date && lease && !allowOutsideTenancy) await this.checkTenancy(lease, date);
+    const moved = date && lease && lease.id !== payment.lease?.id ? lease : null;
 
-    return prisma.payment.update({
+    await prisma.payment.update({
       where: { id },
-      data: { ...updatePaymentDto, date },
+      data: {
+        ...updatePaymentDto,
+        date,
+        ...(moved
+          ? { lease: { connect: { id: moved.id } }, tenant: { connect: { id: moved.tenantId } }, unit: { connect: { id: moved.unitId } } }
+          : {}),
+      },
     });
+    return { note: moved ? movedNote(moved, date!) : null };
   }
 
   async remove(id: number) {

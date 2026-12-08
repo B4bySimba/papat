@@ -62,6 +62,14 @@ export class PaymentController {
     return this.paymentService.futureDated(leaseCode);
   }
 
+  @Get('filed-on')
+  @Need('payments.add', 'leaseCode:query.code')
+  filedOn(@Query('code') code: string, @Query('date') date: string) {
+    const day = new Date(date);
+    if (isNaN(day.getTime())) throw new HttpException('Invalid date format.', HttpStatus.BAD_REQUEST);
+    return this.paymentService.filedOn(code, day);
+  }
+
   @Get('le/:leaseCode/summary')
   @Need('payments.view', 'leaseCode:params.leaseCode')
   async getTenantSummary(@Param('leaseCode') leaseCode: string) {
@@ -189,6 +197,7 @@ export class PaymentController {
 
       return {
         message: 'Payment updated successfully.',
+        note: updated.note,
       };
     } catch (error) {
       console.error('Error updating payment:', error);
