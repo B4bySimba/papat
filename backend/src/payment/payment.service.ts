@@ -41,11 +41,18 @@ const TENANCY = {
 } satisfies Prisma.LeaseSelect;
 type Tenancy = Prisma.LeaseGetPayload<{ select: typeof TENANCY }>;
 
-/** Where a moved tenant's payment lands: a unit they have since left, or the one they moved to last. */
-const movedNote = (lease: Tenancy, verb: string) =>
-  lease.movedTo
-    ? `${lease.tenant.name.trim()} moved from unit ${lease.unit.number} on ${lease.terminationDate!.toLocaleDateString('en-GB')}. This payment ${verb} saved to unit ${lease.unit.number} (their old unit), lease ${lease.code}.`
-    : `${lease.tenant.name.trim()} moved to unit ${lease.unit.number} on ${lease.startDate.toLocaleDateString('en-GB')}. This payment ${verb} saved to unit ${lease.unit.number} (their ${lease.terminationDate ? 'last' : 'current'} unit), lease ${lease.code}.`;
+const outsideTenancy = (lease: Tenancy, date: Date) =>
+  endOfLocalDay(date) < lease.startDate || (!!lease.terminationDate && date > endOfLocalDay(lease.terminationDate));
+
+/** Which of a tenant's stays a payment lands on: one they moved from, one they moved out of, or the one they moved to. */
+const tenancyNote = (lease: Tenancy, verb: string) => {
+  const [name, unit, day] = [lease.tenant.name.trim(), lease.unit.number, (d: Date) => d.toLocaleDateString('en-GB')];
+  const saved = `This payment ${verb} saved to unit ${unit}`;
+  if (lease.terminationDate) {
+    return `${name} moved ${lease.movedTo ? 'from' : 'out of'} unit ${unit} on ${day(lease.terminationDate)}. ${saved} (their old unit), lease ${lease.code}.`;
+  }
+  return `${name} moved to unit ${unit} on ${day(lease.startDate)}. ${saved} (their current unit), lease ${lease.code}.`;
+};
 
 export interface MonthTotals {
   month: string;
@@ -475,8 +482,8 @@ export class PaymentService {
 
   /** A payment dated outside its tenancy is refused until staff confirm it, naming who lived in the unit that day. */
   private async checkTenancy(lease: Tenancy, date: Date) {
+    if (!outsideTenancy(lease, date)) return;
     const before = endOfLocalDay(date) < lease.startDate;
-    if (!before && !(lease.terminationDate && date > endOfLocalDay(lease.terminationDate))) return;
 
     const occupant = await prisma.lease.findFirst({
       where: {
@@ -521,8 +528,9 @@ export class PaymentService {
     const typed = await prisma.lease.findUnique({ where: { code }, select: TENANCY });
     if (!typed) throw new HttpException('Lease not found.', HttpStatus.NOT_FOUND);
     const lease = await this.tenancyOn(typed, date);
-    // Silent only for a tenant's latest code used within its own dates.
-    return { code: lease.code, note: lease.id !== typed.id || lease.movedTo ? movedNote(lease, 'will be') : null };
+    // Silent for a current tenant's own dates; a date outside every stay gets the warning on saving instead.
+    const quiet = (lease.id === typed.id && !lease.terminationDate) || outsideTenancy(lease, date);
+    return { code: lease.code, note: quiet ? null : tenancyNote(lease, 'will be') };
   }
 
   async createPayment(createPaymentDto: Prisma.paymentCreateInput, allowOutsideTenancy = false) {
@@ -1001,7 +1009,7 @@ export class PaymentService {
           : {}),
       },
     });
-    return { note: moved ? movedNote(moved, 'is now') : null };
+    return { note: moved ? tenancyNote(moved, 'is now') : null };
   }
 
   async remove(id: number) {
