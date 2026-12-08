@@ -116,7 +116,7 @@ model Tenant {
 
 model Lease {
   arrearsbf           Float?
-  code                String         
+  code                String         @unique
   moveInDate          DateTime
   startDate           DateTime
   endDate             DateTime?

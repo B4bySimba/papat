@@ -6,7 +6,7 @@ export async function GET(req: NextRequest) {
 
   try {
     const backendRes = await backendFetch(
-      `${process.env.BACKEND_API_URL}/house/search?query=${search}`,
+      `${process.env.BACKEND_API_URL}/house/search?query=${encodeURIComponent(search)}`,
       { cache: "no-store" }
     );
 

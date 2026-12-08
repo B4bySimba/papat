@@ -5,52 +5,57 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Eye, EyeOff } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { generateCSRFToken } from "@/lib/csrf";
+import { postAuth } from "./post-auth";
 
 export function LoginForm({
+  next,
   className,
   ...props
-}: React.ComponentProps<"form">) {
+}: React.ComponentProps<"form"> & { next: string }) {
   const [showPassword, setShowPassword] = useState(false);
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
+  // "done" holds the form shut while the app loads: no second login, no edits.
+  const [phase, setPhase] = useState<"idle" | "sending" | "done">("idle");
+  const [error, setError] = useState("");
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const busy = phase !== "idle";
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  // Toasts left over from the page the session ended on.
+  useEffect(() => {
+    toast.dismiss();
+  }, []);
+
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setIsLoading(true);
+    if (busy) return;
+    const form = new FormData(e.currentTarget);
+    setPhase("sending");
+    setError("");
 
     const csrfToken = generateCSRFToken();
     document.cookie = `csrf_token=${csrfToken}; path=/; SameSite=Strict; Max-Age=300`;
 
     await new Promise((r) => setTimeout(r, 0));
 
-    try {
-      const res = await fetch("/api/auth", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-csrf-token": csrfToken,
-        },
-        body: JSON.stringify({ username, password }),
-        credentials: "include",
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        setPassword("");
-        toast.error(data.message || "Login failed");
-        return;
-      }
-
+    const result = await postAuth(
+      "/api/auth",
+      { username: form.get("username"), password: form.get("password") },
+      { "x-csrf-token": csrfToken },
+    );
+    if (result.ok) {
+      setPhase("done");
       // A full load, so the app starts with this user's rights.
-      window.location.href = data.mustChangePassword ? "/change-password" : "/";
-    } catch (error) {
-      toast.error("An unexpected error occurred");
-    } finally {
-      setIsLoading(false);
+      window.location.replace(result.data.mustChangePassword ? "/change-password" : next);
+      return;
+    }
+
+    setPhase("idle");
+    setError(result.message);
+    if (result.status === 401 && passwordRef.current) {
+      passwordRef.current.value = "";
+      passwordRef.current.focus();
     }
   };
 
@@ -71,11 +76,13 @@ export function LoginForm({
           <Label htmlFor="username">Username</Label>
           <Input
             id="username"
+            name="username"
             autoComplete="username"
             autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
             required
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
+            readOnly={busy}
           />
         </div>
         <div className="grid gap-3">
@@ -83,14 +90,16 @@ export function LoginForm({
           <div className="relative">
             <Input
               id="password"
+              name="password"
+              ref={passwordRef}
               type={showPassword ? "text" : "password"}
               autoComplete="current-password"
               required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              readOnly={busy}
             />
             <button
               type="button"
+              aria-label={showPassword ? "Hide password" : "Show password"}
               className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
               onClick={() => setShowPassword(!showPassword)}
             >
@@ -102,8 +111,13 @@ export function LoginForm({
             </button>
           </div>
         </div>
-        <Button type="submit" className="w-full" disabled={isLoading}>
-          {isLoading ? "Logging in..." : "Login"}
+        {error && (
+          <p role="alert" className="text-destructive text-center text-sm">
+            {error}
+          </p>
+        )}
+        <Button type="submit" className="w-full" disabled={busy}>
+          {phase === "done" ? "Signed in, opening..." : busy ? "Logging in..." : "Login"}
         </Button>
         <p className="text-muted-foreground text-center text-sm">
           Forgot your password? Ask an admin to reset it.

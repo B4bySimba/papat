@@ -5,7 +5,8 @@ import type { Metadata, Viewport } from "next";
 import { Toaster } from "@/components/ui/sonner";
 import { GlobalUnitEditSheet } from "@/components/GlobalUnitSheetEditor";
 import { AccessProvider } from "@/components/AccessProvider";
-import { fetchMe } from "@/lib/backend";
+import { fetchMe, toLogin } from "@/lib/backend";
+import { headers } from "next/headers";
 
 export const metadata: Metadata = {
   title: "Papat Properties",
@@ -24,10 +25,14 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
+  const me = await fetchMe();
+  // A page behind login (the proxy marks those) whose session the backend no longer accepts.
+  if (!me && (await headers()).get("x-url")) await toLogin();
+
   return (
     <html lang="en" className="overflow-x-hidden h-full">
       <body className="h-full w-full overflow-hidden bg-gray-50 text-gray-900">
-        <AccessProvider me={await fetchMe()}>
+        <AccessProvider me={me}>
           <ClientAppLayout>{children}</ClientAppLayout>
           <Toaster richColors mobileOffset={{ bottom: 88 }} />
           <GlobalUnitEditSheet />

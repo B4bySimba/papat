@@ -146,10 +146,14 @@ export class TenantService {
           orderBy: { code: 'desc' },
         });
 
-        const house = await tx.house.update({
+        let house = await tx.house.update({
           where: { id: unit.houseId },
           data: { leaseSequence: { increment: 1 } },
         });
+        // Property 4's 11th code and property 41's 1st are both l411, so skip numbers already taken.
+        while (await tx.lease.findUnique({ where: { code: `l${house.id}${house.leaseSequence}` }, select: { id: true } })) {
+          house = await tx.house.update({ where: { id: house.id }, data: { leaseSequence: { increment: 1 } } });
+        }
 
         const leaseCode = `l${house.id}${house.leaseSequence}`;
 

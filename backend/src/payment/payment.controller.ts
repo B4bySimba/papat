@@ -72,7 +72,7 @@ export class PaymentController {
   @Need('payments.add', 'leaseCode:body.lease.connect.code')
   async createPayment(@Body() body: any) {
     try {
-      const { lease, house, unit, ...fields } = body ?? {};
+      const { lease, house, unit, allowOutsideTenancy, ...fields } = body ?? {};
       const createPaymentDto: any = { ...only(fields, PAYMENT_FIELDS), lease };
       if (typeof createPaymentDto.lease?.connect?.code !== 'string' || !createPaymentDto.lease.connect.code) {
         throw new HttpException(
@@ -93,7 +93,7 @@ export class PaymentController {
       createPaymentDto.date = parsedDate;
       createPaymentDto.lease = { connect: { code: createPaymentDto.lease.connect.code } };
 
-      const payment = await this.paymentService.createPayment(createPaymentDto);
+      const payment = await this.paymentService.createPayment(createPaymentDto, allowOutsideTenancy === true);
 
       return {
         message: 'Payment created successfully.',
@@ -174,10 +174,11 @@ export class PaymentController {
   @Need('payments.edit', 'payment:params.id')
   async update(
     @Param('id', HashidPipe) id: string,
-    @Body() updatePaymentDto: Prisma.paymentUpdateInput,
+    @Body() updatePaymentDto: Prisma.paymentUpdateInput & { allowOutsideTenancy?: boolean },
   ) {
     try {
-      const updated = await this.paymentService.update(+id, only(updatePaymentDto, PAYMENT_FIELDS));
+      const { allowOutsideTenancy, ...fields } = updatePaymentDto;
+      const updated = await this.paymentService.update(+id, only(fields, PAYMENT_FIELDS), allowOutsideTenancy === true);
 
       if (!updated) {
         throw new HttpException(

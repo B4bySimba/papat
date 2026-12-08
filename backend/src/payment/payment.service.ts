@@ -5,7 +5,7 @@ import { first, last } from 'rxjs';
 import { HashidService } from 'src/common/hashid/hashid.service';
 import { generateCharges, buildLedger, billingDateFor, sortSummaryMonths, MONTH_NAMES, MonthRow, endOfLocalDay } from './ledger.util';
 import { LedgerService } from './ledger.service';
-import { houseSql, inHouses } from 'src/auth/access';
+import { canAt, houseSql, inHouses } from 'src/auth/access';
 import {
   ListQuery,
   containsPattern,
@@ -22,8 +22,19 @@ import {
   getMonth,
   max,
   min,
+  startOfDay,
   startOfMonth,
 } from 'date-fns';
+
+const TENANCY = {
+  id: true,
+  unitId: true,
+  houseId: true,
+  startDate: true,
+  terminationDate: true,
+  tenant: { select: { name: true } },
+  unit: { select: { number: true } },
+} satisfies Prisma.LeaseSelect;
 
 export interface MonthTotals {
   month: string;
@@ -451,18 +462,51 @@ export class PaymentService {
     };
   }
 
-  async createPayment(createPaymentDto: Prisma.paymentCreateInput) {
+  /** A payment dated outside its tenancy is refused until staff confirm it, naming who lived in the unit that day. */
+  private async checkTenancy(lease: Prisma.LeaseGetPayload<{ select: typeof TENANCY }>, date: Date) {
+    const before = endOfLocalDay(date) < lease.startDate;
+    if (!before && !(lease.terminationDate && date > endOfLocalDay(lease.terminationDate))) return;
+
+    const occupant = await prisma.lease.findFirst({
+      where: {
+        unitId: lease.unitId,
+        id: { not: lease.id },
+        startDate: { lte: endOfLocalDay(date) },
+        OR: [{ terminationDate: null }, { terminationDate: { gte: startOfDay(date) } }],
+      },
+      orderBy: { startDate: 'desc' },
+      select: { code: true, status: true, tenant: { select: { name: true } } },
+    });
+    const shown = occupant && (occupant.status === 'ACTIVE' || canAt('pastTenants.view', lease.houseId)) ? occupant : null;
+    const day = (d: Date) => d.toLocaleDateString('en-GB');
+    const { tenant } = lease;
+    const unit = `unit ${lease.unit.number}`;
+
+    throw new HttpException(
+      {
+        message:
+          `${day(date)} is ${before ? `before ${tenant.name} moved into ${unit} on ${day(lease.startDate)}` : `after ${tenant.name} moved out of ${unit} on ${day(lease.terminationDate!)}`}. ` +
+          (shown ? `On that day ${unit} was let to ${shown.tenant.name}.` : occupant ? `Someone else lived in ${unit} that day.` : `Nobody else lived in ${unit} that day.`),
+        outsideTenancy: { tenant: tenant.name, occupant: shown && { name: shown.tenant.name, code: shown.code } },
+      },
+      HttpStatus.CONFLICT,
+    );
+  }
+
+  async createPayment(createPaymentDto: Prisma.paymentCreateInput, allowOutsideTenancy = false) {
     try {
       const leaseCode = (createPaymentDto.lease as any).connect.code;
 
       const lease = await prisma.lease.findFirst({
         where: { code: leaseCode },
-        select: { id: true, tenantId: true, houseId: true, unitId: true },
+        select: { ...TENANCY, tenantId: true },
       });
 
       if (!lease) {
         throw new HttpException('Lease not found.', HttpStatus.NOT_FOUND);
       }
+
+      if (!allowOutsideTenancy) await this.checkTenancy(lease, createPaymentDto.date as Date);
 
       return await prisma.payment.create({
         data: {
@@ -901,22 +945,20 @@ export class PaymentService {
     });
   }
 
-  async update(id: number, updatePaymentDto: Prisma.paymentUpdateInput) {
+  async update(id: number, updatePaymentDto: Prisma.paymentUpdateInput, allowOutsideTenancy = false) {
     const payment = await prisma.payment.findUnique({
       where: { id },
-      select: { manualInput: true },
+      select: { manualInput: true, lease: { select: TENANCY } },
     });
 
     if (!payment?.manualInput) return null;
 
+    const date = updatePaymentDto.date ? new Date(updatePaymentDto.date as any) : undefined;
+    if (date && payment.lease && !allowOutsideTenancy) await this.checkTenancy(payment.lease, date);
+
     return prisma.payment.update({
       where: { id },
-      data: {
-        ...updatePaymentDto,
-        date: updatePaymentDto.date
-          ? new Date(updatePaymentDto.date as any)
-          : undefined,
-      },
+      data: { ...updatePaymentDto, date },
     });
   }
 

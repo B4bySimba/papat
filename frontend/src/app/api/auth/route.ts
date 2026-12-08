@@ -13,7 +13,7 @@ export async function POST(req: NextRequest) {
 
     if (!csrfHeader || !csrfCookie || csrfHeader !== csrfCookie) {
       return NextResponse.json(
-        { message: "CSRF token mismatch" },
+        { message: "Your browser blocked a cookie this page needs. Allow cookies for this site and try again." },
         { status: 403 }
       );
     }

@@ -25,8 +25,8 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const lease = await backendRes.json();
-    return NextResponse.json({ leaseCode: lease.code });
+    const lease = await backendRes.json().catch(() => null);
+    return NextResponse.json({ leaseCode: lease?.code ?? null });
   } catch (err) {
     console.error("Lease by unit error", err);
     return NextResponse.json({ error: "Internal error" }, { status: 500 });

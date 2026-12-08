@@ -259,8 +259,6 @@ export class HouseService {
   async searchProperties(query?: string) {
     const trimmedQuery = (query ?? '').trim();
 
-    if (!trimmedQuery) return [];
-
     const properties = await prisma.house.findMany({
       where: {
         ...inHouses('payments.add', 'id'),
@@ -270,7 +268,6 @@ export class HouseService {
         },
       },
       orderBy: { name: 'asc' },
-      take: 10,
     });
 
     return properties.map((p) => ({
@@ -280,8 +277,6 @@ export class HouseService {
   }
   async searchWaterProperties(query?: string) {
     const trimmedQuery = (query ?? '').trim();
-
-    if (!trimmedQuery) return [];
 
     const properties = await prisma.house.findMany({
       where: {
@@ -295,7 +290,6 @@ export class HouseService {
         ...inHouses('readings.add', 'id'),
       },
       orderBy: { name: 'asc' },
-      take: 10,
     });
 
     return properties.map((p) => ({

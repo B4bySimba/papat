@@ -9,10 +9,28 @@ import { Plus } from "lucide-react";
 import { toast } from "sonner";
 import { LogPaymentFloating } from "@/components/forms/log-payment-floating";
 import { useServerTable } from "@/hooks/use-server-table";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+
+type PaymentEdit = Partial<Transaction> & { allowOutsideTenancy?: boolean };
 
 export default function TransactionsPage() {
   const table = useServerTable<Transaction>("/api/payment/transactions");
   const [showAddForm, setShowAddForm] = useState(false);
+  const [outside, setOutside] = useState<{
+    payload: PaymentEdit;
+    changes: Partial<Transaction>;
+    message: string;
+    tenant: string;
+  } | null>(null);
   const { can } = useAccess();
 
   const handleDelete = async (id: string) => {
@@ -59,20 +77,36 @@ export default function TransactionsPage() {
         ...changes,
       };
 
+      await saveEdit(payload, changes);
+    } catch (err) {
+      console.error(err);
+      toast.error("Failed to update transaction.");
+    }
+  };
+
+  const saveEdit = async (payload: PaymentEdit, changes: Partial<Transaction>) => {
+    try {
       const res = await fetch("/api/payment/edit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
 
-      if (!res.ok) throw new Error("Update failed");
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        if (data?.outsideTenancy) {
+          setOutside({ payload, changes, message: data.message, tenant: data.outsideTenancy.tenant });
+          return;
+        }
+        throw new Error("Update failed");
+      }
 
       toast.success("Transaction updated successfully");
 
       // Update local state to reflect the edit without refetching
       if (changes.date) changes.date = changes.date.split("-").reverse().join("/");
       table.setRows((prev) =>
-        prev.map((tx) => (tx.id === updated.id ? { ...tx, ...changes } : tx))
+        prev.map((tx) => (tx.id === payload.id ? { ...tx, ...changes } : tx))
       );
     } catch (err) {
       console.error(err);
@@ -110,6 +144,23 @@ export default function TransactionsPage() {
           }}
         />
       )}
+      <AlertDialog open={!!outside} onOpenChange={(open) => !open && setOutside(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>This date is outside the tenancy</AlertDialogTitle>
+            <AlertDialogDescription>{outside?.message}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="cursor-pointer">Don&apos;t save</AlertDialogCancel>
+            <AlertDialogAction
+              className="cursor-pointer"
+              onClick={() => outside && saveEdit({ ...outside.payload, allowOutsideTenancy: true }, outside.changes)}
+            >
+              Keep on {outside?.tenant}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

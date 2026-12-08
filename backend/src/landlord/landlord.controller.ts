@@ -28,6 +28,21 @@ export class LandlordController {
     return this.landlordService.findActiveByHouseAndUnit(houseId, unitId);
   }
 
+  @Get('tenancies/by-code')
+  @Need('payments.add', 'leaseCode:query.code')
+  getTenanciesByCode(@Query('code') code: string) {
+    return this.landlordService.tenancies({ lease: { some: { code } } });
+  }
+
+  @Get('tenancies/by-unit')
+  @Need('payments.add', 'house:query.houseId', 'unit:query.unitId')
+  getTenanciesByUnit(
+    @Query('houseId', HashidPipe) houseId: number,
+    @Query('unitId', HashidPipe) unitId: number,
+  ) {
+    return this.landlordService.tenancies({ id: unitId, houseId });
+  }
+
   @Post()
   @Need('landlords.manage')
   create(@Body() createLandlordDto: Prisma.LandlordCreateInput) {

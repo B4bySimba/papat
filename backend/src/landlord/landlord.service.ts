@@ -1,5 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from 'generated/prisma/client';
+import { canAt } from 'src/auth/access';
 import { HashidService } from 'src/common/hashid/hashid.service';
 import prisma from 'lib/db';
 
@@ -33,6 +34,31 @@ export class LandlordService {
       },
       select: { code: true },
     });
+  }
+
+  /** Everyone who has rented the unit, current tenant first; past tenants only where the user may see them. */
+  async tenancies(where: Prisma.UnitWhereInput) {
+    const unit = await prisma.unit.findFirst({ where, select: { id: true, number: true, houseId: true, house: { select: { name: true } } } });
+    if (!unit) throw new NotFoundException('That unit does not exist.');
+
+    const leases = await prisma.lease.findMany({
+      where: { unitId: unit.id, ...(canAt('pastTenants.view', unit.houseId) ? {} : { status: 'ACTIVE' }) },
+      orderBy: [{ status: 'asc' }, { startDate: 'desc' }],
+      select: { code: true, status: true, startDate: true, terminationDate: true, tenant: { select: { name: true } } },
+    });
+    const day = (d: Date) => d.toLocaleDateString('en-GB');
+
+    return {
+      unit: unit.number,
+      house: unit.house.name,
+      tenancies: leases.map((l) => ({
+        code: l.code,
+        name: l.tenant.name,
+        current: l.status === 'ACTIVE',
+        from: day(l.startDate),
+        to: l.terminationDate ? day(l.terminationDate) : null,
+      })),
+    };
   }
 
   async create(createLandlordDto: Prisma.LandlordCreateInput) {

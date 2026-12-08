@@ -28,15 +28,12 @@ export class UnitService {
           contains: trimmed,
           mode: 'insensitive',
         },
-        state: true,
       },
-      orderBy: { number: 'asc' },
-      take: 10,
     });
 
-    return units.map((unit) => ({
+    return units.sort((a, b) => a.number.localeCompare(b.number, undefined, { numeric: true })).map((unit) => ({
       value: this.hashidService.encode(unit.id),
-      label: unit.number,
+      label: unit.state ? unit.number : `${unit.number} (empty)`,
     }));
   }
 
@@ -59,11 +56,9 @@ export class UnitService {
           mode: 'insensitive',
         },
       },
-      orderBy: { number: 'asc' },
-      take: 10,
     });
 
-    return units.map((unit) => ({
+    return units.sort((a, b) => a.number.localeCompare(b.number, undefined, { numeric: true })).map((unit) => ({
       value: this.hashidService.encode(unit.id),
       label: unit.number,
     }));
@@ -243,7 +238,7 @@ export class UnitService {
 
     return {
       hasWaterBill: house.water_bill !== null && house.water_bill > 0,
-      units: house.unit.map((unit) => ({
+      units: house.unit.sort((a, b) => a.number.localeCompare(b.number, undefined, { numeric: true })).map((unit) => ({
         id: this.hashidService.encode(unit.id),
         number: unit.number,
         rent: unit.rentRate,

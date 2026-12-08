@@ -26,6 +26,8 @@ interface AsyncComboboxProps {
   onValueChange: (value: string) => void;
   placeholder?: string;
   fetchUrl: string;
+  /** Lists nothing until something is typed: for long lists the search only returns part of. */
+  searchOnly?: boolean;
 }
 
 export function AsyncCombobox({
@@ -33,16 +35,18 @@ export function AsyncCombobox({
   onValueChange,
   placeholder,
   fetchUrl,
+  searchOnly = false,
 }: AsyncComboboxProps) {
   const [open, setOpen] = useState(false);
   const [options, setOptions] = useState<AsyncComboboxOption[]>([]);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
-  
+  const [selectedLabel, setSelectedLabel] = useState("");
 
+  // Loads as soon as it opens (the whole list) and again as the search changes.
   useEffect(() => {
     const trimmedQuery = query.trim();
-    if (!trimmedQuery) return;
+    if (!open || (searchOnly && !trimmedQuery)) return;
 
     const controller = new AbortController();
 
@@ -74,10 +78,16 @@ export function AsyncCombobox({
 
     load();
     return () => controller.abort();
-  }, [fetchUrl, query]);
+  }, [fetchUrl, query, open, searchOnly]);
     
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setQuery("");
+      }}
+    >
       <PopoverTrigger asChild>
         <Button
           variant="outline"
@@ -86,7 +96,7 @@ export function AsyncCombobox({
           className="w-fit justify-between bg-transparent"
         >
           {value
-            ? options.find((o) => o.value === value)?.label
+            ? options.find((o) => o.value === value)?.label ?? selectedLabel
             : placeholder || "Select item"}
           <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
         </Button>
@@ -101,6 +111,8 @@ export function AsyncCombobox({
           <CommandList>
             {loading ? (
               <CommandEmpty>Loading...</CommandEmpty>
+            ) : searchOnly && !query.trim() ? (
+              <CommandEmpty>Type to search.</CommandEmpty>
             ) : options.length === 0 ? (
               <CommandEmpty>No results found.</CommandEmpty>
             ) : (
@@ -115,7 +127,9 @@ export function AsyncCombobox({
                         onValueChange(
                           option.value === value ? "" : option.value
                         );
+                        setSelectedLabel(option.label);
                         setOpen(false);
+                        setQuery("");
                       }}
                     >
                       <Check

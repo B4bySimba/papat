@@ -20,7 +20,7 @@ export async function POST(req: NextRequest) {
     const data = await res.json();
 
     if (!res.ok) {
-      throw new Error(data?.message || "Failed to create unit");
+      return NextResponse.json(data, { status: res.status });
     }
 
     return NextResponse.json(data);

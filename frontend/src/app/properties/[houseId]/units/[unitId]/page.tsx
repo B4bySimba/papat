@@ -19,7 +19,7 @@ export default async function UnitPage({
     { cache: "no-store" }
   );
 
-  pageGuard(res);
+  await pageGuard(res);
   if (!res.ok) {
     throw new Error(`Failed to fetch house details (status ${res.status})`);
   }
