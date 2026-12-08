@@ -41,8 +41,11 @@ const TENANCY = {
 } satisfies Prisma.LeaseSelect;
 type Tenancy = Prisma.LeaseGetPayload<{ select: typeof TENANCY }>;
 
-const movedNote = (lease: Tenancy, date: Date) =>
-  `${lease.tenant.name} moved units and lived in unit ${lease.unit.number} on ${date.toLocaleDateString('en-GB')}, so this payment belongs to that tenancy (${lease.code}).`;
+/** Where a moved tenant's payment lands: a unit they have since left, or the one they moved to last. */
+const movedNote = (lease: Tenancy, verb: string) =>
+  lease.movedTo
+    ? `${lease.tenant.name.trim()} moved from unit ${lease.unit.number} on ${lease.terminationDate!.toLocaleDateString('en-GB')}. This payment ${verb} saved to unit ${lease.unit.number} (their old unit), lease ${lease.code}.`
+    : `${lease.tenant.name.trim()} moved to unit ${lease.unit.number} on ${lease.startDate.toLocaleDateString('en-GB')}. This payment ${verb} saved to unit ${lease.unit.number} (their ${lease.terminationDate ? 'last' : 'current'} unit), lease ${lease.code}.`;
 
 export interface MonthTotals {
   month: string;
@@ -518,7 +521,8 @@ export class PaymentService {
     const typed = await prisma.lease.findUnique({ where: { code }, select: TENANCY });
     if (!typed) throw new HttpException('Lease not found.', HttpStatus.NOT_FOUND);
     const lease = await this.tenancyOn(typed, date);
-    return { code: lease.code, note: lease.id === typed.id ? null : movedNote(lease, date) };
+    // Silent only for a tenant's latest code used within its own dates.
+    return { code: lease.code, note: lease.id !== typed.id || lease.movedTo ? movedNote(lease, 'will be') : null };
   }
 
   async createPayment(createPaymentDto: Prisma.paymentCreateInput, allowOutsideTenancy = false) {
@@ -997,7 +1001,7 @@ export class PaymentService {
           : {}),
       },
     });
-    return { note: moved ? movedNote(moved, date!) : null };
+    return { note: moved ? movedNote(moved, 'is now') : null };
   }
 
   async remove(id: number) {

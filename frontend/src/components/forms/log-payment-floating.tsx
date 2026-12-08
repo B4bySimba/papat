@@ -374,15 +374,6 @@ export function LogPaymentFloating({
                   placeholder="e.g., LSE-2023-0021"
                   className="h-10 sm:h-8"
                 />
-                {tenanciesQuery && !shownTenancies && (
-                  <p role="status" className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <Loader2 className="size-3 animate-spin" />
-                    Looking up the tenant...
-                  </p>
-                )}
-                {shownTenancies && "error" in shownTenancies && (
-                  <p className="mt-1 text-xs text-red-600">{shownTenancies.error}</p>
-                )}
                 {unitTenancies && (
                   <div className="mt-2 rounded-md border bg-white p-2">
                     <p className="text-[11px] text-muted-foreground">
@@ -426,12 +417,6 @@ export function LogPaymentFloating({
                       </>
                     )}
                   </div>
-                )}
-                {movedNote && (
-                  <p role="status" className="mt-2 flex gap-1.5 rounded-md border border-blue-200 bg-blue-50 p-2 text-xs text-blue-900">
-                    <Info className="mt-0.5 size-3 shrink-0" />
-                    {movedNote}
-                  </p>
                 )}
               </div>
 
@@ -604,6 +589,21 @@ export function LogPaymentFloating({
                   className="h-10 sm:h-8"
                 />
               </div>
+              {tenanciesQuery && !shownTenancies && (
+                <p role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <Loader2 className="size-3 animate-spin" />
+                  Looking up the tenant...
+                </p>
+              )}
+              {shownTenancies && "error" in shownTenancies && (
+                <p className="text-xs text-red-600">{shownTenancies.error}</p>
+              )}
+              {movedNote && (
+                <p role="status" className="flex gap-1.5 rounded-md border border-blue-200 bg-blue-50 p-2 text-xs text-blue-900">
+                  <Info className="mt-0.5 size-3 shrink-0" />
+                  {movedNote}
+                </p>
+              )}
               {outside && outside.lease === formData.lease && outside.date === formData.date && (
                 <div role="alert" className="space-y-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
                   <p>{outside.message}</p>
