@@ -585,7 +585,6 @@ export function LogPaymentFloating({
                   onChange={(e) =>
                     setFormData({ ...formData, reference: e.target.value })
                   }
-                  placeholder="Optional"
                   className="h-10 sm:h-8"
                 />
               </div>
