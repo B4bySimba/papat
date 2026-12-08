@@ -8,7 +8,7 @@ import { DateInput } from "@/components/DateInput";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { DollarSign, X, Check, ChevronDown, ChevronsUpDown } from "lucide-react";
+import { DollarSign, X, Check, ChevronDown, ChevronsUpDown, Loader2 } from "lucide-react";
 import {
   Popover,
   PopoverContent,
@@ -357,6 +357,12 @@ export function LogPaymentFloating({
                   placeholder="e.g., LSE-2023-0021"
                   className="h-10 sm:h-8"
                 />
+                {tenanciesQuery && !shownTenancies && (
+                  <p role="status" className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <Loader2 className="size-3 animate-spin" />
+                    Looking up the tenant...
+                  </p>
+                )}
                 {shownTenancies && "error" in shownTenancies && (
                   <p className="mt-1 text-xs text-red-600">{shownTenancies.error}</p>
                 )}
